@@ -1,0 +1,188 @@
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json",
+    "database": "(default)",
+    "location": "eur3"
+  },
+  "remoteconfig": {
+    "template": "remoteconfig.template.json"
+  },
+  "functions": [
+    {
+      "source": "mnis-api",
+      "codebase": "mnis-api",
+      "runtime": "nodejs22",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        "e2e.js",
+        "render.yaml",
+        "README.md"
+      ],
+      "predeploy": [
+        "npm --prefix \"$RESOURCE_DIR\" run build"
+      ]
+    }
+  ],
+  "apphosting": {
+    "backendId": "mnis-portal",
+    "rootDir": "mnis-portal",
+    "ignore": [
+      "node_modules",
+      ".git",
+      ".next",
+      "firebase-debug.log",
+      "firebase-debug.*.log"
+    ]
+  },
+  "hosting": [
+    {
+      "target": "portal",
+      "public": "mnis-portal/out",
+      "cleanUrls": true,
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
+      "redirects": [
+        {
+          "source": "/analytics/fraud",
+          "destination": "/analytics/fraud-detection",
+          "type": 301
+        }
+      ],
+      "rewrites": [
+        {
+          "source": "/v1/**",
+          "function": {
+            "functionId": "mnisApi",
+            "region": "europe-west1"
+          }
+        },
+        {
+          "source": "/health",
+          "function": {
+            "functionId": "mnisApi",
+            "region": "europe-west1"
+          }
+        },
+        {
+          "source": "/docs",
+          "function": {
+            "functionId": "mnisApi",
+            "region": "europe-west1"
+          }
+        },
+        {
+          "source": "/docs/**",
+          "function": {
+            "functionId": "mnisApi",
+            "region": "europe-west1"
+          }
+        },
+        {
+          "source": "/docs-json",
+          "function": {
+            "functionId": "mnisApi",
+            "region": "europe-west1"
+          }
+        }
+      ],
+      "headers": [
+        {
+          "source": "**",
+          "headers": [
+            {
+              "key": "X-Content-Type-Options",
+              "value": "nosniff"
+            },
+            {
+              "key": "X-Frame-Options",
+              "value": "DENY"
+            },
+            {
+              "key": "Referrer-Policy",
+              "value": "strict-origin-when-cross-origin"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "target": "citizen-web",
+      "public": "mnis_app/build/web",
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
+      "rewrites": [
+        {
+          "source": "/v1/**",
+          "function": {
+            "functionId": "mnisApi",
+            "region": "europe-west1"
+          }
+        },
+        {
+          "source": "/health",
+          "function": {
+            "functionId": "mnisApi",
+            "region": "europe-west1"
+          }
+        },
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ],
+      "headers": [
+        {
+          "source": "**",
+          "headers": [
+            {
+              "key": "X-Content-Type-Options",
+              "value": "nosniff"
+            },
+            {
+              "key": "X-Frame-Options",
+              "value": "SAMEORIGIN"
+            },
+            {
+              "key": "Referrer-Policy",
+              "value": "strict-origin-when-cross-origin"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "emulators": {
+    "auth": {
+      "host": "127.0.0.1",
+      "port": 9099
+    },
+    "firestore": {
+      "host": "127.0.0.1",
+      "port": 8080
+    },
+    "hosting": {
+      "host": "127.0.0.1",
+      "port": 5000
+    },
+    "apphosting": {
+      "host": "127.0.0.1",
+      "port": 5004
+    },
+    "ui": {
+      "enabled": true,
+      "host": "127.0.0.1",
+      "port": 4000
+    },
+    "singleProjectMode": true
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "parameters": {
+    "maintenance_mode": {
+      "defaultValue": {
+        "value": "false"
+      },
+      "valueType": "BOOLEAN",
+      "description": "Enable global maintenance banner across MNIS Portal and Citizen App."
+    },
+    "maintenance_message_ar": {
+      "defaultValue": {
+        "value": "جاري إجراء صيانة دورية للمنظومة، نعود خلال دقائق."
+      },
+      "valueType": "STRING",
+      "description": "Arabic maintenance notice shown when maintenance_mode is true."
+    },
+    "maintenance_message_en": {
+      "defaultValue": {
+        "value": "Scheduled system maintenance in progress. We will be back shortly."
+      },
+      "valueType": "STRING",
+      "description": "English maintenance notice shown when maintenance_mode is true."
+    },
+    "min_supported_app_version": {
+      "defaultValue": {
+        "value": "1.0.0"
+      },
+      "valueType": "STRING",
+      "description": "Minimum recommended Flutter citizen app version."
+    },
+    "ai_health_assistant_enabled": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "valueType": "BOOLEAN",
+      "description": "Feature flag controlling Firebase AI Logic assistant availability."
+    },
+    "ai_gemini_model": {
+      "defaultValue": {
+        "value": "gemini-3.8-flash"
+      },
+      "valueType": "STRING",
+      "description": "Gemini model identifier used by Firebase AI Logic (dynamically updatable without client release)."
+    },
+    "realtime_queue_sync_enabled": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "valueType": "BOOLEAN",
+      "description": "Enable zero-PII Firestore live queue & ER listeners."
+    },
+    "emergency_qr_ttl_minutes": {
+      "defaultValue": {
+        "value": "15"
+      },
+      "valueType": "NUMBER",
+      "description": "Recommended emergency QR share window in minutes."
+    }
+  }
+}

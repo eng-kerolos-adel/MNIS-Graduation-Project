@@ -1,0 +1,17 @@
+{
+  "projects": {
+    "default": "mnis-egypt-dev"
+  },
+  "targets": {
+    "mnis-egypt-dev": {
+      "hosting": {
+        "portal": [
+          "mnis-egypt-dev"
+        ],
+        "citizen-web": [
+          "mnis-egypt-dev-citizen"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,250 @@
+rules_version = '2';
+
+// ===============================================================
+// MNIS — National Medical Identity System
+// Cloud Firestore Security Rules (Zero-PII Real-Time Layer)
+// ===============================================================
+//
+// Architecture & Auth Assumptions:
+// - Clinical records and PII reside strictly in PostgreSQL behind mnis-api.
+// - Firestore is a zero-PII real-time signaling and counter layer.
+// - Authentication uses Firebase Custom Auth Tokens minted exclusively by
+//   mnis-api (`FirebaseAdminService.createCustomToken`) with server-signed claims:
+//     * request.auth.uid: User UUID (string)
+//     * request.auth.token.role: 'DOCTOR' | 'PHARMACIST' | 'LAB_TECH' |
+//       'HOSPITAL_STAFF' | 'EXECUTIVE' | 'ADMIN' | 'RECEPTIONIST' | 'PATIENT'
+//     * request.auth.token.facilityKey: lowercase ASCII slug matching ^[a-z0-9-]{1,64}$
+//     * request.auth.token.patientId: Patient UUID string or null
+// - RBAC authority is derived exclusively from request.auth.token claims,
+//   never from client-supplied document fields.
+//
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: live_queues
+// Document ID: {doctorId} (Doctor User UUID string, 1..64 chars)
+// Writer Authority: mnis-api ONLY via firebase-admin (all client writes denied)
+// Fields:
+//   - doctorId: string (required, 1..64 chars, matches document ID, immutable)
+//   - facilityKey: string (required, 1..64 chars, matches ^[a-z0-9-]{1,64}$)
+//   - currentTicketNo: string | null (required key, null or string 0..20 chars)
+//   - waitingCount: int (required, >= 0 && <= 10000)
+//   - emergencyWaitingCount: int (required, >= 0 && <= 10000)
+//   - updatedAt: timestamp (required, server timestamp)
+//
+// Collection: live_er
+// Document ID: {facilityKey} (normalized facility slug matching ^[a-z0-9-]{1,64}$)
+// Writer Authority: mnis-api ONLY via firebase-admin (all client writes denied)
+// Fields:
+//   - facilityKey: string (required, 1..64 chars, matches document ID & ^[a-z0-9-]{1,64}$, immutable)
+//   - availableBeds: int (required, >= 0 && <= 10000)
+//   - occupiedBeds: int (required, >= 0 && <= 10000)
+//   - erWaiting: int (required, >= 0 && <= 10000)
+//   - erCritical: int (required, >= 0 && <= 10000)
+//   - updatedAt: timestamp (required, server timestamp)
+//
+// Collection: user_signals
+// Document ID: {userId} (User UUID string)
+// Writer Authority: mnis-api ONLY via firebase-admin (all client writes denied)
+// Fields:
+//   - uid: string (required, == userId, immutable)
+//   - lastEventType: string (required, 1..64 chars)
+//   - unreadCount: int (required, >= 0 && <= 100000)
+//   - updatedAt: timestamp (required, server timestamp)
+//
+// Collection: user_preferences
+// Document ID: {userId} (User UUID string, matches request.auth.uid)
+// Writer Authority: Document owner only (non-PII UI preferences)
+// Fields (strict schema; no extra fields allowed):
+//   - uid: string (required, 1..128 chars, == userId, immutable on update)
+//   - locale: string (required, enum: 'ar' | 'en')
+//   - theme: string (required, enum: 'light' | 'dark' | 'system')
+//   - realtimeEnabled: bool (required)
+//   - updatedAt: timestamp (required, recent within 5m or == request.time)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is authenticated via Firebase Auth.
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the target document path.
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if the authenticated user is the owner based on resource.data.uid.
+    function isDocOwner() {
+      return isAuthenticated()
+        && ('uid' in resource.data)
+        && resource.data.uid == request.auth.uid;
+    }
+
+    // Verify uid field on create matches the authenticated user if present.
+    function uidUnchanged() {
+      return !('uid' in request.resource.data)
+        || request.resource.data.uid == request.auth.uid;
+    }
+
+    // Ensure uid field exists and is not modified on update.
+    function uidNotModified() {
+      return ('uid' in request.resource.data)
+        && ('uid' in resource.data)
+        && request.resource.data.uid == resource.data.uid;
+    }
+
+    // Check that the custom token contains a valid MNIS role claim.
+    function hasValidRoleClaim() {
+      return isAuthenticated()
+        && ('role' in request.auth.token)
+        && request.auth.token.role is string
+        && request.auth.token.role in [
+          'DOCTOR',
+          'PHARMACIST',
+          'LAB_TECH',
+          'HOSPITAL_STAFF',
+          'EXECUTIVE',
+          'ADMIN',
+          'RECEPTIONIST',
+          'PATIENT'
+        ];
+    }
+
+    // Return the caller's custom token role claim (guard with hasValidRoleClaim()).
+    function role() {
+      return request.auth.token.role;
+    }
+
+    // Check if the caller's verified custom token role is in allowedRoles.
+    function hasRole(allowedRoles) {
+      return hasValidRoleClaim() && role() in allowedRoles;
+    }
+
+    // Return the caller's custom token facilityKey claim (guard with hasValidFacilityClaim()).
+    function authFacilityKey() {
+      return request.auth.token.facilityKey;
+    }
+
+    // Check that the custom token contains a valid normalized facilityKey slug.
+    function hasValidFacilityClaim() {
+      return isAuthenticated()
+        && ('facilityKey' in request.auth.token)
+        && authFacilityKey() is string
+        && authFacilityKey().matches('^[a-z0-9-]{1,64}$');
+    }
+
+    // Validate required fields exist on the incoming document state.
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the incoming document contains only allowed fields.
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that specified immutable fields have not changed on update.
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate string type and inclusive byte/character length bounds.
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string
+        && request.resource.data[field].size() >= minLen
+        && request.resource.data[field].size() <= maxLen;
+    }
+
+    // Validate that a timestamp is recent (within the last 5 minutes, <= request.time).
+    // Supports both FieldValue.serverTimestamp() (== request.time) and Timestamp.now().
+    function isRecent(time) {
+      return time is timestamp
+        && time > request.time - duration.value(5, 'm')
+        && time <= request.time;
+    }
+
+    // ===============================================================
+    // Domain Validators (Used on BOTH create and update)
+    // ===============================================================
+
+    function isValidUserPreference(userId) {
+      let data = request.resource.data;
+      let allowedFields = ['uid', 'locale', 'theme', 'realtimeEnabled', 'updatedAt'];
+      return hasOnlyAllowedFields(allowedFields)
+        && hasRequiredFields(allowedFields)
+        && validStringLength('uid', 1, 128)
+        && data.uid == userId
+        && data.locale is string
+        && data.locale in ['ar', 'en']
+        && data.theme is string
+        && data.theme in ['light', 'dark', 'system']
+        && data.realtimeEnabled is bool
+        && isRecent(data.updatedAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Live clinic queue counters (`live_queues/{doctorId}`)
+    //    Written exclusively by mnis-api via firebase-admin.
+    match /live_queues/{doctorId} {
+      allow read: if isAuthenticated() && hasRole(['ADMIN', 'EXECUTIVE']);
+      allow read: if isAuthenticated()
+        && hasRole(['DOCTOR', 'RECEPTIONIST', 'HOSPITAL_STAFF'])
+        && (
+          request.auth.uid == doctorId
+          || (hasValidFacilityClaim() && resource.data.facilityKey == authFacilityKey())
+        );
+      allow get: if isAuthenticated() && hasValidRoleClaim() && role() == 'PATIENT';
+      allow write: if false;
+    }
+
+    // 2. Live ER & bed availability summaries (`live_er/{facilityKey}`)
+    //    Written exclusively by mnis-api via firebase-admin.
+    //    Denied for PATIENT, PHARMACIST, LAB_TECH.
+    match /live_er/{facilityKey} {
+      allow read: if isAuthenticated() && hasRole(['ADMIN', 'EXECUTIVE']);
+      allow read: if isAuthenticated()
+        && hasRole(['HOSPITAL_STAFF', 'DOCTOR', 'RECEPTIONIST'])
+        && hasValidFacilityClaim()
+        && facilityKey == authFacilityKey();
+      allow write: if false;
+    }
+
+    // 3. Zero-PII user unread notification pulses (`user_signals/{userId}`)
+    //    Written exclusively by mnis-api via firebase-admin.
+    match /user_signals/{userId} {
+      allow read: if isOwner(userId);
+      allow write: if false;
+    }
+
+    // 4. Client-owned non-PII UI preferences (`user_preferences/{userId}`)
+    match /user_preferences/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && uidUnchanged()
+        && isValidUserPreference(userId);
+      allow update: if isOwner(userId)
+        && isDocOwner()
+        && isValidUserPreference(userId)
+        && uidNotModified()
+        && areImmutableFieldsUnchanged(['uid']);
+      allow delete: if isOwner(userId);
+    }
+
+    // 5. Global catch-all: deny all other collections, subcollections, and operations.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

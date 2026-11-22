@@ -42,6 +42,8 @@ next-env.d.ts
 .env.production 
 .env.test 
 .env*.local 
+**/.env.*
+!**/.env*.example
  
 # Database & Logs 
 *.db 
@@ -64,3 +66,14 @@ desktop.ini
 !.vscode/settings.json 
 .idea/
 all.bat 
+
+# Firebase Secrets, Local Emulators & Cache
+**/*firebase-adminsdk*.json
+**/service-account*.json
+**/apphosting.emulator.yaml
+.firebase/
+firebase-debug*.log
+firestore-debug.log
+ui-debug.log
+pglite-debug.log
+
