@@ -23,7 +23,7 @@
         "README.md"
       ],
       "predeploy": [
-        "npm --prefix \"$RESOURCE_DIR\" run build"
+        "npm --prefix mnis-api run build"
       ]
     }
   ],
