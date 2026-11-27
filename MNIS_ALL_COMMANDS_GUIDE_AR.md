@@ -4,7 +4,7 @@
 
 > **قواعد PowerShell الأساسية في المشروع (Windows):**
 > 1. افصل الأوامر المتتابعة بـ `;` بدل `&&` (في PowerShell 5.1 علامة `&&` تعطي خطأ).
-> 2. استخدم `npm.cmd` و `npx.cmd` لتفادي قيود `ExecutionPolicy` الخاصة بسكربتات `.ps1`.
+> 2. استخدم `npm` و `npx` لتفادي قيود `ExecutionPolicy` الخاصة بسكربتات `.ps1`.
 > 3. لا تنشر أو تطبع محتوى ملفات `.env` أو المفاتيح السرية في الـ Terminal العام.
 > 4. افتح كل خدمة محلية في **نافذة PowerShell مستقلة** لأن السيرفرات تبقى شغالة في الواجهة الأمامية (Foreground).
 
@@ -51,13 +51,13 @@ flowchart TD
 
 ### الخطوة 1.1: فحص الأدوات المثبتة على الويندوز
 **الهدف:** التأكد من وجود Node.js و Flutter و Java (JDK 21+) و ADB و Git و Firebase CLI وأنها مضافة للـ `PATH`.
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS
-node -v; npm.cmd -v; flutter --version; java -version; adb version; git --version; firebase --version
+node -v; npm -v; flutter --version; java -version; adb version; git --version; firebase --version
 ```
 * **ماذا يفعل كل جزء؟**
   * `cd d:\My-Important-Projectes\MNIS`: يدخل على مجلد المشروع الرئيسي.
-  * `node -v; npm.cmd -v`: يتحقق من نسخة Node.js (المشروع مبني لـ Node 22 في `firebase.json`) ومدير الحزم.
+  * `node -v; npm -v`: يتحقق من نسخة Node.js (المشروع مبني لـ Node 22 في `firebase.json`) ومدير الحزم.
   * `flutter --version`: يتحقق من نسخة Flutter و Dart SDK.
   * `java -version`: يتحقق من وجود JDK (ضروري لبناء Android وتشغيل Firebase Emulators، والـ Gradle مضبوط في `mnis_app/android/gradle.properties` على `C:/Program Files/Android/Android Studio/jbr`).
   * `adb version`: يتحقق من أداة توصيل هواتف ومحاكي الأندرويد.
@@ -68,12 +68,12 @@ node -v; npm.cmd -v; flutter --version; java -version; adb version; git --versio
 
 ### الخطوة 1.2: فحص الجاهزية العميقة لبيئة Flutter
 **الهدف:** التأكد من سلامة Android SDK و Chrome و Visual Studio / الأدوات اللازمة لتشغيل وبناء `mnis_app`.
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS\mnis_app; flutter doctor -v
 ```
 * **ماذا يفعل الأمر؟** يفحص كل منصات Flutter (Android toolchain، Chrome، متصلو الأجهزة، Android licenses).
 * **لو ظهرت رسالة تراخيص أندرويد ناقصة:**
-  ```powershell
+  ```cmd
   flutter doctor --android-licenses
   ```
   ثم اضغط `y` للموافقة على كل التراخيص.
@@ -82,15 +82,15 @@ cd d:\My-Important-Projectes\MNIS\mnis_app; flutter doctor -v
 
 ### الخطوة 1.3: تثبيت اعتماديات الـ API وتوليد عميل Prisma
 **الهدف:** تحميل حزم NestJS و Prisma في `mnis-api` وتوليد `Prisma Client` تلقائيًا.
-```powershell
-cd d:\My-Important-Projectes\MNIS\mnis-api; npm.cmd install
+```cmd
+cd d:\My-Important-Projectes\MNIS\mnis-api; npm install
 ```
 * **ماذا يفعل الأمر؟**
   * يثبت كل الحزم المذكورة في `mnis-api\package.json` داخل `node_modules`.
   * يشغّل سكربت `postinstall` تلقائيًا وهو `prisma generate` ليُنشئ ملفات التعامل مع قاعدة البيانات بناءً على `prisma\schema.prisma`.
 * **أمر إضافي إذا عدّلت `prisma\schema.prisma` لاحقًا:**
-  ```powershell
-  cd d:\My-Important-Projectes\MNIS\mnis-api; npm.cmd run prisma:generate
+  ```cmd
+  cd d:\My-Important-Projectes\MNIS\mnis-api; npm run prisma:generate
   ```
 
 ---
@@ -100,34 +100,34 @@ cd d:\My-Important-Projectes\MNIS\mnis-api; npm.cmd install
 
 > **تحذير مهم:** لا تشغّل `seed` أو أي أمر تهيئة يمسح بيانات على قاعدة بيانات إنتاج حية إلا لو متأكد من غرضه! على جهاز التطوير أو قاعدة بيانات جديدة اتبع الترتيب التالي:
 
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS\mnis-api
-npx.cmd prisma db push
-npm.cmd run db:init
+npx prisma db push
+npm run db:init
 ```
 * **ماذا تفعل هذه الأوامر؟**
-  * `npx.cmd prisma db push`: يقرأ `prisma\schema.prisma` وينشئ أو يحدّث الجداول والأعمدة في قاعدة البيانات المربوطة في `mnis-api\.env`.
-  * `npm.cmd run db:init`: يشغّل `node scripts/db-init.js` لتهيئة بيانات التشغيل الأساسية الآمنة.
+  * `npx prisma db push`: يقرأ `prisma\schema.prisma` وينشئ أو يحدّث الجداول والأعمدة في قاعدة البيانات المربوطة في `mnis-api\.env`.
+  * `npm run db:init`: يشغّل `node scripts/db-init.js` لتهيئة بيانات التشغيل الأساسية الآمنة.
 * **أوامر قاعدة البيانات الاختيارية (حسب الحاجة):**
   * **تطبيق Migrations مسجلة (للتطوير/الإنتاج المنضبط):**
-    ```powershell
-    cd d:\My-Important-Projectes\MNIS\mnis-api; npx.cmd prisma migrate deploy
+    ```cmd
+    cd d:\My-Important-Projectes\MNIS\mnis-api; npx prisma migrate deploy
     ```
   * **تعبئة بيانات أولية تجريبية (`seed.js`) — للتطوير فقط:**
-    ```powershell
-    cd d:\My-Important-Projectes\MNIS\mnis-api; npm.cmd run seed
+    ```cmd
+    cd d:\My-Important-Projectes\MNIS\mnis-api; npm run seed
     ```
   * **فتح واجهة مرئية لتصفح وتعديل الجداول (`Prisma Studio` على `http://localhost:5555`):**
-    ```powershell
-    cd d:\My-Important-Projectes\MNIS\mnis-api; npx.cmd prisma studio
+    ```cmd
+    cd d:\My-Important-Projectes\MNIS\mnis-api; npx prisma studio
     ```
 
 ---
 
 ### الخطوة 1.5: تثبيت اعتماديات بوابة الكوادر والادمن (`mnis-portal`)
 **الهدف:** تحميل حزم Next.js و React و Tailwind في `mnis-portal`.
-```powershell
-cd d:\My-Important-Projectes\MNIS\mnis-portal; npm.cmd install
+```cmd
+cd d:\My-Important-Projectes\MNIS\mnis-portal; npm install
 ```
 * **ماذا يفعل الأمر؟** ينشئ `node_modules` داخل `mnis-portal` ويجهّز البوابة للتشغيل والبناء.
 
@@ -135,7 +135,7 @@ cd d:\My-Important-Projectes\MNIS\mnis-portal; npm.cmd install
 
 ### الخطوة 1.6: جلب اعتماديات تطبيق المواطن (`mnis_app`)
 **الهدف:** تحميل حزم Dart و Flutter المذكورة في `mnis_app\pubspec.yaml`.
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS\mnis_app; flutter pub get
 ```
 * **ماذا يفعل الأمر؟** يحدث `.dart_tool` وملفات ربط الحزم لمنصتي `android` و `web`.
@@ -144,7 +144,7 @@ cd d:\My-Important-Projectes\MNIS\mnis_app; flutter pub get
 
 ### الخطوة 1.7: تسجيل الدخول في Firebase وتفعيل المشروع الصحيح
 **الهدف:** ربط جهازك بحساب Google الخاص بالمشروع وضبط مشروع `mnis-egypt-dev` كمشروع نشط.
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS
 firebase login
 firebase use mnis-egypt-dev
@@ -155,7 +155,7 @@ firebase projects:list
   * `firebase use mnis-egypt-dev`: يختار المشروع الافتراضي المحدد في `.firebaserc` (والذي يربط Hosting `portal` بـ `mnis-egypt-dev` و `citizen-web` بـ `mnis-egypt-dev-citizen`).
   * `firebase projects:list`: يعرض قائمة المشاريع للتأكد أن `*` أو `(current)` بجانب `mnis-egypt-dev`.
 * **أمر اختياري (معرفة بصمات SHA-1 و SHA-256 لأندرويد لإعدادات Firebase Auth / Google Sign-In):**
-  ```powershell
+  ```cmd
   cd d:\My-Important-Projectes\MNIS\mnis_app\android; .\gradlew.bat signingReport
   ```
 
@@ -181,7 +181,7 @@ flowchart LR
 
 ### الخطوة 2.0 (اختيارية): تشغيل محاكي Firebase المحلي في نافذة مستقلة (Window 0)
 **متى تستخدمه؟** إذا كنت تريد اختبار Firestore أو Firebase Auth أو Hosting محليًا بدون المساس ببيانات السيرفر الحقيقي. (يتطلب JDK 21+ على `PATH`).
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS; firebase emulators:start
 ```
 * **ماذا يفعل الأمر؟**
@@ -192,7 +192,7 @@ cd d:\My-Important-Projectes\MNIS; firebase emulators:start
     * `apphosting` على `127.0.0.1:5004`
     * لوحة التحكم `ui` على `http://127.0.0.1:4000`
 * **أمر إضافي لحفظ البيانات عند الإيقاف واستعادتها في المرة القادمة:**
-  ```powershell
+  ```cmd
   cd d:\My-Important-Projectes\MNIS; firebase emulators:start --import=./emulator-data --export-on-exit
   ```
 
@@ -200,26 +200,26 @@ cd d:\My-Important-Projectes\MNIS; firebase emulators:start
 
 ### الخطوة 2.1 (إلزامية): تشغيل الـ API المحلي في نافذة مستقلة (Window 1)
 **الهدف:** تشغيل سيرفر NestJS في وضع التطوير مع إعادة التشغيل التلقائي عند حفظ أي ملف.
-```powershell
-cd d:\My-Important-Projectes\MNIS\mnis-api; npm.cmd run start:dev
+```cmd
+cd d:\My-Important-Projectes\MNIS\mnis-api; npm run start:dev
 ```
 * **ماذا يفعل الأمر؟** ينفذ `nest start --watch` ويرفع السيرفر على `http://localhost:3001`.
 * **للتحقق فورًا (في نافذة أخرى) أن الـ API شغال:**
-  ```powershell
+  ```cmd
   curl.exe -s http://localhost:3001/health
   ```
   * **النتيجة المتوقعة:** `{"status":"ok",...}` (ويمكنك فتح `http://localhost:3001/docs` في المتصفح لمشاهدة Swagger).
 * **بديل سريع (تشغيل نسخة `dist/` المبنية محليًا بدون watch):**
-  ```powershell
-  cd d:\My-Important-Projectes\MNIS\mnis-api; npm.cmd run start:prod
+  ```cmd
+  cd d:\My-Important-Projectes\MNIS\mnis-api; npm run start:prod
   ```
 
 ---
 
 ### الخطوة 2.2: تشغيل بوابة الكوادر والادمن في نافذة مستقلة (Window 2)
 **الهدف:** تشغيل `mnis-portal` على `http://localhost:3000` وربطها بالـ API المحلي (`http://localhost:3001`) عبر البروكسي الموجود في `next.config.mjs`.
-```powershell
-cd d:\My-Important-Projectes\MNIS\mnis-portal; npm.cmd run dev
+```cmd
+cd d:\My-Important-Projectes\MNIS\mnis-portal; npm run dev
 ```
 * **ماذا يفعل الأمر؟** ينفذ `next dev` ويشغّل البوابة على `http://localhost:3000` بحيث أي طلب إلى `/v1/*` يتحول تلقائيًا إلى `http://localhost:3001/v1/*`.
 * **ملاحظة حاسمة لتجربة Webcam / الكاميرا في الاستقبال:**
@@ -234,84 +234,84 @@ cd d:\My-Important-Projectes\MNIS\mnis-portal; npm.cmd run dev
 ### الخطوة 2.3: تشغيل تطبيق المواطن (`mnis_app`) في نافذة مستقلة (Window 3) — اختر جهازك
 
 #### الحالة أ: التشغيل على المتصفح (Chrome أو Edge)
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS\mnis_app; flutter run -d chrome
 ```
 أو على Edge:
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS\mnis_app; flutter run -d edge
 ```
 * **لماذا يعمل بدون flags؟** لأن `lib/core/config/env.dart` مضبوط في وضع Debug للويب على `http://localhost:3001` تلقائيًا.
 * **للتشغيل على نفس بورت ثابت (مثلاً 8080) أو ضد Firebase Emulators:**
-  ```powershell
+  ```cmd
   cd d:\My-Important-Projectes\MNIS\mnis_app; flutter run -d chrome --web-port=8080 --dart-define=USE_FIREBASE_EMULATORS=true
   ```
 
 #### الحالة ب: التشغيل على محاكي أندرويد (Android Emulator)
 1. اعرض المحاكيات المتاحة وشغّل واحدًا منها (أو افتحه من Android Studio):
-   ```powershell
+   ```cmd
    flutter emulators
    flutter emulators --launch <EMULATOR_ID>
    ```
 2. تأكد أن المحاكي ظهر في قائمة الأجهزة:
-   ```powershell
+   ```cmd
    flutter devices
    ```
 3. شغّل التطبيق على المحاكي:
-   ```powershell
+   ```cmd
    cd d:\My-Important-Projectes\MNIS\mnis_app; flutter run
    ```
 * **لماذا يعمل بدون flags؟** لأن `env.dart` مضبوط في وضع Debug على أندرويد على `http://10.0.2.2:3001` (وهو العنوان الذي يرى به محاكي أندرويد `localhost` الخاص بالكمبيوتر).
 * **إذا أردت ربط المحاكي بـ Firebase Emulators المحلية أيضًا:**
-  ```powershell
+  ```cmd
   cd d:\My-Important-Projectes\MNIS\mnis_app; flutter run --dart-define=USE_FIREBASE_EMULATORS=true
   ```
 
 #### الحالة ج: التشغيل على هاتف أندرويد حقيقي عبر كابل USB (الطريقة الأضمن)
 1. فعّل **USB Debugging** على الهاتف ووصّله بالكابل، ثم تأكد من رؤيته:
-   ```powershell
+   ```cmd
    adb devices -l
    ```
    *(يجب أن تظهر الحالة `device` وليس `unauthorized`)*.
 2. نفّذ **عكس البورتات (`adb reverse`)** ليصل الهاتف إلى `localhost:3001` على الكمبيوتر عبر الكابل:
-   ```powershell
+   ```cmd
    adb reverse tcp:3001 tcp:3001
    ```
    *(وإذا كنت تستخدم Firebase Emulators المحلية فاعكس بورتاتها أيضًا: `adb reverse tcp:8080 tcp:8080; adb reverse tcp:9099 tcp:9099`)*
 3. شغّل التطبيق مع تمرير `localhost:3001` بدل `10.0.2.2`:
-   ```powershell
+   ```cmd
    cd d:\My-Important-Projectes\MNIS\mnis_app; flutter run -d <DEVICE_ID> --dart-define=API_BASE_URL=http://localhost:3001
    ```
 * **ماذا يفعل `--dart-define=API_BASE_URL=http://localhost:3001`؟** يتجاوز القيمة الافتراضية `10.0.2.2:3001` (الخاصة بالمحاكي فقط) ويوجه الهاتف الفعلي إلى بورت `3001` المعكوس عبر USB.
 
 #### الحالة د: التشغيل على هاتف أندرويد حقيقي عبر الواي فاي (Wi-Fi / بدون كابل)
 1. اعرف IP الكمبيوتر على شبكة Wi-Fi (مثال `192.168.1.50`):
-   ```powershell
+   ```cmd
    ipconfig | findstr /i "IPv4"
    ```
 2. (اختياري) لو أردت أيضًا تشغيل `flutter run` لاسلكيًا عبر Wi-Fi بدون كابل:
    * عبر pairing في Android 11+: `adb pair <PHONE_IP>:<PAIR_PORT>` ثم `adb connect <PHONE_IP>:<DEBUG_PORT>`
    * أو تحويل USB إلى TCP/IP: `adb tcpip 5555; adb connect <PHONE_IP>:5555`
 3. شغّل التطبيق مع تمرير IP الكمبيوتر في `API_BASE_URL`:
-   ```powershell
+   ```cmd
    cd d:\My-Important-Projectes\MNIS\mnis_app; flutter run -d <DEVICE_ID> --dart-define=API_BASE_URL=http://<PC_LAN_IP>:3001
    ```
 * **تنبيه:** تأكد أن جدار الحماية (Windows Firewall) يسمح بالوصول لبورت `3001` على الشبكة الخاصة، وأن الهاتف والكمبيوتر على نفس شبكة الـ Wi-Fi.
 
 #### الحالة هـ: التشغيل في وضع التطوير ضد السيرفر السحابي الحقيقي (Cloud API)
 إذا أردت تجربة تعديلات واجهة التطبيق محليًا مع بيانات السيرفر السحابي الحقيقي بدل الـ API المحلي:
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS\mnis_app; flutter run -d chrome --dart-define=API_BASE_URL=https://mnis-egypt-dev.web.app
 ```
 *(ويمكنك استبدال `-d chrome` بـ `-d <DEVICE_ID>` على أي جهاز أندرويد).*
 
 #### الحالة و: إضافة منصات جديدة مستقبلاً (Windows Desktop أو iOS)
 المشروع `mnis_app` يحتوي حاليًا على مجلدي `android` و `web` فقط. إذا أردت لاحقًا تفعيل تشغيله كتطبيق Windows أو iOS (على Mac):
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS\mnis_app; flutter create --platforms=windows .
 ```
 ثم:
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS\mnis_app; flutter run -d windows
 ```
 *(ولـ iOS على جهاز macOS: `flutter create --platforms=ios .` ثم `pod install` داخل `ios/` و `flutter run -d ios`).*
@@ -323,25 +323,25 @@ cd d:\My-Important-Projectes\MNIS\mnis_app; flutter run -d windows
 **نفّذ هذا المسار بعد أي تعديل وقبل البناء والرفع** للتأكد من عدم وجود أخطاء TypeScript أو Lint أو Dart Analyzer أو اختبارات مكسورة:
 
 ### الخطوة 3.1: فحص `mnis-api`
-```powershell
-cd d:\My-Important-Projectes\MNIS\mnis-api; npm.cmd run typecheck; npm.cmd run build
+```cmd
+cd d:\My-Important-Projectes\MNIS\mnis-api; npm run typecheck; npm run build
 ```
 * **ماذا يفعل؟** `tsc --noEmit -p tsconfig.json` يتحقق من سلامة الأنواع دون إخراج ملفات، ثم `nest build` يبني مجلد `dist/`.
 
 ### الخطوة 3.2: فحص `mnis-portal`
-```powershell
-cd d:\My-Important-Projectes\MNIS\mnis-portal; npm.cmd run typecheck; npm.cmd run lint
+```cmd
+cd d:\My-Important-Projectes\MNIS\mnis-portal; npm run typecheck; npm run lint
 ```
 * **ماذا يفعل؟** يفحص أنواع TypeScript عبر `tsc --noEmit` وقواعد ESLint / Next.js عبر `next lint`.
 
 ### الخطوة 3.3: فحص `mnis_app`
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS\mnis_app; flutter analyze; flutter test
 ```
 * **ماذا يفعل؟** يشغّل المحلل الساكن لكل ملفات Dart في المشروع ثم يشغّل جميع اختبارات `test/`.
 
 ### الخطوة 3.4: تشغيل اختبار الـ E2E المخصص للـ API (اختياري — يتطلب تشغيل الـ API المحلي أولًا)
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS\mnis-api; node e2e.js
 ```
 * **ماذا يفعل؟** ينفذ سيناريوهات فحص End-to-End الموجودة في `mnis-api\e2e.js` ضد السيرفر.
@@ -353,12 +353,12 @@ cd d:\My-Important-Projectes\MNIS\mnis-api; node e2e.js
 عندما ينجح **Flow 3**، نفّذ الخطوات التالية لبناء جميع ملفات الإنتاج محليًا قبل الرفع:
 
 ### الخطوة 4.1: بناء الـ API الخلفي (`mnis-api`)
-```powershell
-cd d:\My-Important-Projectes\MNIS\mnis-api; npm.cmd run prisma:generate; npm.cmd run build
+```cmd
+cd d:\My-Important-Projectes\MNIS\mnis-api; npm run prisma:generate; npm run build
 ```
 * **ماذا يفعل؟** يولّد `Prisma Client` ويبني كود NestJS الجاهز للنشر في `mnis-api\dist\` (ملاحظة: `firebase.json` يشغّل `npm --prefix mnis-api run build` أيضًا تلقائيًا كـ `predeploy`).
 * **أمر اختياري (بناء صورة Docker للـ API من `mnis-api\Dockerfile` إذا احتجت تشغيله في حاوية):**
-  ```powershell
+  ```cmd
   cd d:\My-Important-Projectes\MNIS\mnis-api; docker build -t mnis-api:latest .
   ```
 
@@ -367,31 +367,31 @@ cd d:\My-Important-Projectes\MNIS\mnis-api; npm.cmd run prisma:generate; npm.cmd
 ### الخطوة 4.2: بناء البوابة كملفات ثابتة للرفع على Firebase Hosting (`mnis-portal`)
 **خطوة حرجة:** يجب حذف مجلدات الكاش السابقة `.next` و `out` وضبط المتغير `$env:FIREBASE_STATIC_EXPORT="true"` لأن `next.config.mjs` يفعّل `output: "export"` فقط عند وجود هذا المتغير.
 
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS\mnis-portal
 Remove-Item -Recurse -Force .next, out -ErrorAction SilentlyContinue
 $env:FIREBASE_STATIC_EXPORT="true"
-npm.cmd run build
+npm run build
 Remove-Item Env:FIREBASE_STATIC_EXPORT -ErrorAction SilentlyContinue
 ```
 * **ماذا يفعل؟**
   1. ينظف البناء القديم تمامًا حتى لا تبقى صفحات قديمة عالقة.
   2. يفعّل `FIREBASE_STATIC_EXPORT="true"` مؤقتًا في الجلسة ليخرج Next.js كل الصفحات إلى `mnis-portal\out` (وهو المجلد الذي يرفعه هدف `hosting:portal` في `firebase.json`).
-  3. يحذف المتغير بعد البناء حتى لا يؤثر على تشغيل `npm.cmd run dev` لاحقًا في نفس الجلسة.
+  3. يحذف المتغير بعد البناء حتى لا يؤثر على تشغيل `npm run dev` لاحقًا في نفس الجلسة.
 * **بديل (بناء Next.js في وضع Node SSR بدل التصدير الثابت):**
-  ```powershell
-  cd d:\My-Important-Projectes\MNIS\mnis-portal; Remove-Item Env:FIREBASE_STATIC_EXPORT -ErrorAction SilentlyContinue; npm.cmd run build
+  ```cmd
+  cd d:\My-Important-Projectes\MNIS\mnis-portal; Remove-Item Env:FIREBASE_STATIC_EXPORT -ErrorAction SilentlyContinue; npm run build
   ```
 
 ---
 
 ### الخطوة 4.3: بناء تطبيق المواطن للويب (`mnis_app/build/web`)
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS\mnis_app; flutter build web --release
 ```
 * **ماذا يفعل؟** يبني نسخة الويب الإنتاجية في `mnis_app\build\web`، وفي وضع Release يربطها `env.dart` تلقائيًا بـ `https://mnis-egypt-dev.web.app`.
 * **إذا أردت تجربة البناء بتقنية WebAssembly (`--wasm`) أو تحديد عنوان API مخصص:**
-  ```powershell
+  ```cmd
   cd d:\My-Important-Projectes\MNIS\mnis_app; flutter build web --release --wasm --dart-define=API_BASE_URL=https://mnis-egypt-dev.web.app
   ```
 
@@ -400,7 +400,7 @@ cd d:\My-Important-Projectes\MNIS\mnis_app; flutter build web --release
 ### الخطوة 4.4: بناء تطبيق المواطن لأندرويد (APK للتوزيع المباشر أو AppBundle للمتجر)
 
 #### الخيار أ: بناء APK شامل لكل المعالجات + نسخه في جذر المشروع بالاسم المعتمد
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS\mnis_app
 flutter build apk --release
 Copy-Item "build\app\outputs\flutter-apk\app-release.apk" "..\MNIS-Citizen-PreFinal-v1.0.0.apk" -Force
@@ -410,13 +410,13 @@ Copy-Item "build\app\outputs\flutter-apk\app-release.apk" "..\MNIS-Citizen-PreFi
   * ينسخه إلى `d:\My-Important-Projectes\MNIS\MNIS-Citizen-PreFinal-v1.0.0.apk` لسهولة مشاركته وتثبيته.
 
 #### الخيار ب: بناء APKs أصغر حجماً لكل معالج على حدة (Split Per ABI)
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS\mnis_app; flutter build apk --release --split-per-abi
 ```
 * **الناتج:** ينتج 3 ملفات APK أصغر حجمًا (`armeabi-v7a` و `arm64-v8a` و `x86_64`) في `build\app\outputs\flutter-apk\`.
 
 #### الخيار ج: بناء Android App Bundle (`.aab`) للرفع على Google Play Store
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS\mnis_app; flutter build appbundle --release
 ```
 * **الناتج:** ينشئ `mnis_app\build\app\outputs\bundle\release\app-release.aab`.
@@ -424,13 +424,13 @@ cd d:\My-Important-Projectes\MNIS\mnis_app; flutter build appbundle --release
 ---
 
 ### الخطوة 4.5 (اختيارية): تثبيت الـ APK النهائي مباشرة على هاتف أندرويد موصول بـ USB
-```powershell
+```cmd
 adb devices -l
 adb install -r "d:\My-Important-Projectes\MNIS\MNIS-Citizen-PreFinal-v1.0.0.apk"
 ```
 * **ماذا يفعل؟** `-r` يثبت النسخة الجديدة فوق القديمة مع الحفاظ على بيانات التطبيق إن أمكن.
 * **لو ظهر خطأ تعارض توقيع (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`) عند التبديل من Debug إلى Release:**
-  ```powershell
+  ```cmd
   adb uninstall com.kerolosadel.mnis_app; adb install "d:\My-Important-Projectes\MNIS\MNIS-Citizen-PreFinal-v1.0.0.apk"
   ```
 
@@ -452,7 +452,7 @@ flowchart LR
 ```
 
 ### الخطوة 5.1: أمر الرفع الشامل لكل خدمات Firebase مرة واحدة (الأكثر استخدامًا)
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS
 firebase deploy --project mnis-egypt-dev --only functions,hosting:portal,hosting:citizen-web,firestore,remoteconfig
 ```
@@ -467,35 +467,35 @@ firebase deploy --project mnis-egypt-dev --only functions,hosting:portal,hosting
 
 ### الخطوة 5.2: أوامر الرفع الجزئي (عند تعديل جزء واحد فقط لتوفير الوقت)
 * **رفع الـ Backend API فقط (`functions`):**
-  ```powershell
+  ```cmd
   cd d:\My-Important-Projectes\MNIS; firebase deploy --project mnis-egypt-dev --only functions
   ```
 * **رفع بوابة الكوادر والادمن فقط (`hosting:portal`):**
-  ```powershell
+  ```cmd
   cd d:\My-Important-Projectes\MNIS; firebase deploy --project mnis-egypt-dev --only hosting:portal
   ```
 * **رفع تطبيق المواطن ويب فقط (`hosting:citizen-web`):**
-  ```powershell
+  ```cmd
   cd d:\My-Important-Projectes\MNIS; firebase deploy --project mnis-egypt-dev --only hosting:citizen-web
   ```
 * **رفع قواعد وفهارس Firestore فقط:**
-  ```powershell
+  ```cmd
   cd d:\My-Important-Projectes\MNIS; firebase deploy --project mnis-egypt-dev --only firestore
   ```
   *(أو القواعد فقط: `--only firestore:rules`، أو الفهارس فقط: `--only firestore:indexes`)*
 * **رفع Remote Config فقط:**
-  ```powershell
+  ```cmd
   cd d:\My-Important-Projectes\MNIS; firebase deploy --project mnis-egypt-dev --only remoteconfig
   ```
 * **إنشاء رابط معاينة مؤقت (Preview Channel) للبوابة أو لتطبيق المواطن قبل النشر الرسمي:**
-  ```powershell
+  ```cmd
   cd d:\My-Important-Projectes\MNIS; firebase hosting:channel:deploy preview-check --project mnis-egypt-dev --only portal --expires 7d
   ```
 
 ---
 
 ### الخطوة 5.3: التحقق الحي من السيرفرات بعد الرفع مباشرة (Post-Deploy Smoke Check)
-```powershell
+```cmd
 curl.exe -s -o NUL -w "PORTAL:%{http_code}`n" https://mnis-egypt-dev.web.app
 curl.exe -s -o NUL -w "CITIZEN_WEB:%{http_code}`n" https://mnis-egypt-dev-citizen.web.app
 curl.exe -s https://mnis-egypt-dev.web.app/health
@@ -507,7 +507,7 @@ curl.exe -s https://mnisapi-us3t3trtzq-ew.a.run.app/health
   * رجوع JSON يحتوي `"status":"ok"` من كلا رابطي الـ `/health` (الأول يختبر Proxy الـ Hosting إلى Cloud Function، والثاني يختبر Cloud Run URL مباشرة).
 
 **أو فحص شامل سريع بأمر Node واحد للتأكد من HTTP Status لكل الصفحات الحرجة:**
-```powershell
+```cmd
 @'
 const urls = [
   ['PORTAL_HOME', 'https://mnis-egypt-dev.web.app'],
@@ -530,7 +530,7 @@ const urls = [
 ---
 
 ### الخطوة 5.4: متابعة سجلات السيرفر الحي عند حدوث أي خطأ (Cloud Logs)
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS; firebase functions:log --project mnis-egypt-dev --lines 50
 ```
 * **ماذا يفعل؟** يجلب آخر 50 سطرًا من سجل تشغيل `mnisApi` على السحابة لمتابعة أي استثناءات أو طلبات فاشلة.
@@ -542,13 +542,13 @@ cd d:\My-Important-Projectes\MNIS; firebase functions:log --project mnis-egypt-d
 المشروع يحتوي على مستودع رئيسي + 3 مستودعات فرعية (`api`, `portal`, `app`) عبر `git subtree`.
 
 ### الخطوة 6.1: فحص حالة الملفات قبل الحفظ والرفع
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS; git status -s
 ```
 * **ماذا يفعل؟** يعرض كل الملفات المعدلة أو الجديدة للتأكد أنك لن ترفع ملفات حساسة أو ملفات بناء مؤقتة غير مرغوبة.
 
 ### الخطوة 6.2: المزامنة التلقائية الكاملة باستخدام `all.bat`
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS; .\all.bat "وصف واضح للتعديلات"
 ```
 * **ماذا يفعل `all.bat` خطوة بخطوة؟**
@@ -559,7 +559,7 @@ cd d:\My-Important-Projectes\MNIS; .\all.bat "وصف واضح للتعديلات
   5. يدفع مجلد `mnis_app` إلى الـ remote المسمى `app` عبر `git subtree push --prefix=mnis_app app main`.
 
 ### الخطوة 6.3: المزامنة اليدوية (في حال أردت رفع المستودع الرئيسي فقط أو فحص الـ Remotes)
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS
 git remote -v
 git add -A
@@ -573,11 +573,11 @@ git push origin main
 
 ### 7.1 مشكلة بورت محجوز (`EADDRINUSE` على `3001` أو `3000`)
 **العرض:** السيرفر يرفض العمل لأن نسخة قديمة مازالت تعمل في الخلفية.
-```powershell
+```cmd
 Get-NetTCPConnection -LocalPort 3001,3000 -ErrorAction SilentlyContinue | Select-Object LocalPort, OwningProcess
 ```
 ثم أوقف العملية بالـ `PID` الظاهر (مثلاً `12345`):
-```powershell
+```cmd
 Stop-Process -Id <PID> -Force
 ```
 *(أو لإيقاف كل عمليات Node العالقة وقت التطوير المحلي: `Get-Process node -ErrorAction SilentlyContinue | Stop-Process -Force` ثم أعد تشغيل Flow 2).*
@@ -585,16 +585,16 @@ Stop-Process -Id <PID> -Force
 ---
 
 ### 7.2 مشكلة كاش Next.js تالف أو صفحات قديمة تظهر بعد التعديل (`mnis-portal`)
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS\mnis-portal
 Remove-Item -Recurse -Force .next, out -ErrorAction SilentlyContinue
-npm.cmd run dev
+npm run dev
 ```
 
 ---
 
 ### 7.3 مشكلة فشل بناء أندرويد أو Gradle (`mnis_app`)
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS\mnis_app
 flutter clean
 flutter pub get
@@ -615,7 +615,7 @@ flutter build apk --release
 
 ### 7.5 فحص سريع وآمن لقراءة إحصائيات قاعدة البيانات بدون كشف أي أسرار
 **الهدف:** التأكد أن الـ API المحلي متّصل بقاعدة البيانات وأن الجداول الأساسية فيها بيانات:
-```powershell
+```cmd
 cd d:\My-Important-Projectes\MNIS\mnis-api
 @'
 const { PrismaClient } = require('@prisma/client');
