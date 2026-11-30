@@ -148,8 +148,10 @@ class _LabResultsScreenState extends ConsumerState<LabResultsScreen> {
                               return Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  Center(
-                                    child: Wrap(
+                                  
+                                  Align(
+  alignment: AlignmentDirectional.centerStart,
+  child: Wrap(
                                       alignment: WrapAlignment.center,
                                       spacing: 8,
                                       runSpacing: 8,

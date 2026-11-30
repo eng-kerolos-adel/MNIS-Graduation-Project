@@ -161,20 +161,6 @@ class _AccountSheet extends ConsumerWidget {
                       onTap: () =>
                           _popAndNavigate(context, AppRoutes.documents),
                     ),
-                    _Tile(
-                      icon: (profileAsync.value?.isPhoneVerified ?? false)
-                          ? Icons.verified_user_rounded
-                          : Icons.sms_rounded,
-                      label: (profileAsync.value?.isPhoneVerified ?? false)
-                          ? (isAr
-                              ? 'الهوية موثّقة عبر SMS ✓'
-                              : 'Phone Verified via SMS ✓')
-                          : (isAr
-                              ? 'تأكيد الهوية برقم الهاتف (SMS)'
-                              : 'Confirm Identity via SMS'),
-                      onTap: () =>
-                          _popAndNavigate(context, AppRoutes.verifyPhone),
-                    ),
                     if (FirebaseRemoteConfigService
                         .instance.aiHealthAssistantEnabled)
                       _Tile(
@@ -189,17 +175,6 @@ class _AccountSheet extends ConsumerWidget {
                         ),
                       ),
                     const _BiometricToggleTile(),
-                    _Tile(
-                      icon: Icons.verified_user_outlined,
-                      label: isAr
-                          ? 'صلاحيات التطبيق (5 صلاحيات فقط)'
-                          : 'Scoped App Permissions (5 Only)',
-                      onTap: () => _popAndShow(
-                        context,
-                        (hostCtx) =>
-                            _showPermissionsManagerSheet(hostCtx, isAr: isAr),
-                      ),
-                    ),
                     _Tile(
                       icon: Icons.password_rounded,
                       label: l.changePassword,

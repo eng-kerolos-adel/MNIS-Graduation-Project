@@ -301,17 +301,7 @@ class _MainShellState extends ConsumerState<MainShell> {
                               (-1.0 + (2.0 * page / (navItems.length - 1)));
                           return FractionallySizedBox(
                             widthFactor: 1 / navItems.length,
-                            alignment: Alignment(alignX, 0),
-                            child: Center(
-                              child: Container(
-                                width: 32,
-                                height: 3,
-                                decoration: BoxDecoration(
-                                  color: cs.primary,
-                                  borderRadius: BorderRadius.circular(99),
-                                ),
-                              ),
-                            ),
+                            alignment: Alignment(alignX, 0)
                           );
                         },
                       ),
