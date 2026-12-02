@@ -9,6 +9,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/providers.dart';
 import '../../../../core/utils/shared_widgets.dart';
+import '../../../../core/widgets/liquid_glass.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
@@ -52,7 +53,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
     return Scaffold(
       backgroundColor: cs.surface,
-      body: Directionality(
+      body: LiquidGlassAmbientBackdrop(
+        child: Directionality(
         textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
         child: SafeArea(
           child: Column(
@@ -65,13 +67,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     // Ministry badge
-                    Container(
+                    LiquidGlassPill(
+                      borderRadius: 999,
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: cs.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -114,57 +113,50 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
               // ─── Bottom controls ─────────────────────────────────────────
               Padding(
-                padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-                child: Column(
-                  children: [
-                    // Dots
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: List.generate(3, (i) {
-                        final active = i == _page;
-                        return AnimatedContainer(
-                          duration: const Duration(milliseconds: 300),
-                          margin: const EdgeInsets.symmetric(horizontal: 4),
-                          width: active ? 28 : 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: active
-                                ? cs.primary
-                                : cs.outlineVariant,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        );
-                      }),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // Next / Get Started button
-                    ElevatedButton(
-                      onPressed: _next,
-                      child: Row(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                child: LiquidGlassSurface(
+                  borderRadius: 28,
+                  blurSigma: 20.0,
+                  lightOpacity: 0.34,
+                  darkOpacity: 0.38,
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                  child: Column(
+                    children: [
+                      // Dots
+                      Row(
                         mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            _page < 2 ? l.next : l.getStarted,
-                            style: AppTypography.headlineSm
-                                .copyWith(color: cs.onPrimary),
-                          ),
-                          const SizedBox(width: 8),
-                          Icon(
-                            isAr
-                                ? Icons.arrow_back_rounded
-                                : Icons.arrow_forward_rounded,
-                            color: cs.onPrimary,
-                          ),
-                        ],
+                        children: List.generate(3, (i) {
+                          final active = i == _page;
+                          return AnimatedContainer(
+                            duration: const Duration(milliseconds: 300),
+                            margin: const EdgeInsets.symmetric(horizontal: 4),
+                            width: active ? 28 : 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: active ? cs.primary : cs.outlineVariant,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          );
+                        }),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 16),
+
+                      // Next / Get Started button
+                      LiquidGlassButton(
+                        label: _page < 2 ? l.next : l.getStarted,
+                        icon: isAr
+                            ? Icons.arrow_back_rounded
+                            : Icons.arrow_forward_rounded,
+                        onPressed: _next,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
           ),
         ),
+      ),
       ),
     );
   }

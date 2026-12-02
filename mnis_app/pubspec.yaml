@@ -19,12 +19,6 @@ dependencies:
   # Navigation
   go_router: ^17.5.0
 
-  # UI & Theming
-  google_fonts: ^8.2.1
-  flutter_animate: ^4.5.0
-  cached_network_image: ^3.3.1
-  shimmer: ^3.0.0
-
   # QR Code
   qr_flutter: ^4.1.0
 
@@ -52,10 +46,6 @@ dependencies:
   url_launcher: ^6.3.0
   share_plus: ^13.3.0
 
-  # Icons
-  cupertino_icons: ^1.0.8
-  material_symbols_icons: ^4.2793.1
-  flutter_svg: ^2.3.0
   firebase_core: ^5.2.0
   firebase_auth: ^7.1.0
   cloud_firestore: ^7.2.0
@@ -87,7 +77,6 @@ flutter:
   assets:
     - assets/images/
     - assets/icons/
-    - assets/fonts/
 
   fonts:
     - family: Cairo

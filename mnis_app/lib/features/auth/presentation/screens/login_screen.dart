@@ -15,6 +15,7 @@ import '../../../../core/utils/biometric_enrollment.dart';
 import '../../../../core/utils/error_messages.dart';
 import '../../../../core/utils/providers.dart';
 import '../../../../core/utils/shared_widgets.dart';
+import '../../../../core/widgets/liquid_glass.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -129,23 +130,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (!_hasStoredBiometric) {
       await showDialog<void>(
         context: context,
-        builder: (ctx) => AlertDialog(
+        builder: (ctx) => LiquidGlassDialog(
           icon: Icon(
             _bioCaps.hasFace && !_bioCaps.hasFingerprint
                 ? Icons.face_rounded
                 : Icons.fingerprint_rounded,
             size: 36,
+            color: Theme.of(context).colorScheme.secondary,
           ),
-          title: Text(bioLabel),
+          title: Text(bioLabel, textAlign: TextAlign.center),
           content: Text(
             isAr
                 ? 'لتفعيل الدخول عبر ($bioLabel)، سجّل دخولك أولاً بالرقم القومي وكلمة المرور وأتمّ التحقق عبر SMS، وبعدها ستظهر لك نافذة التفعيل البيومتري مباشرة.'
                 : 'To activate $bioLabel sign-in, first sign in once with your National ID and password and complete SMS verification. You will be prompted to enable biometrics immediately.',
           ),
           actions: [
-            FilledButton(
+            LiquidGlassButton(
+              label: l.close,
+              fullWidth: false,
+              height: 44,
               onPressed: () => Navigator.pop(ctx),
-              child: Text(l.close),
             ),
           ],
         ),
@@ -197,11 +201,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final l = AppLocalizations.of(context);
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => LiquidGlassDialog(
         title: Text(l.noAccountTitle),
         content: Text(l.noAccountBody),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(l.close)),
+          LiquidGlassButton(
+            label: l.close,
+            variant: LiquidGlassButtonVariant.secondary,
+            fullWidth: false,
+            height: 42,
+            onPressed: () => Navigator.pop(ctx),
+          ),
         ],
       ),
     );
@@ -222,35 +232,27 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     return Scaffold(
       backgroundColor: cs.surface,
-      body: SafeArea(
-        child: Directionality(
-          textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(height: 8),
-                  _EmergencyBanner(l: l, cs: cs),
-                  const SizedBox(height: 20),
-                  _GovHeader(l: l, cs: cs),
-                  const SizedBox(height: 24),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: cs.surfaceContainerLowest,
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColors.primary.withOpacity(0.06),
-                          blurRadius: 16,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
+      body: LiquidGlassAmbientBackdrop(
+        child: SafeArea(
+          child: Directionality(
+            textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 8),
+                    _EmergencyBanner(l: l, cs: cs),
+                    const SizedBox(height: 20),
+                    _GovHeader(l: l, cs: cs),
+                    const SizedBox(height: 24),
+                    LiquidGlassCard(
+                      borderRadius: 26,
+                      elevated: true,
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(l.nationalIdLabel,
@@ -315,19 +317,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               (v == null || v.isEmpty) ? l.requiredField : null,
                         ),
                         const SizedBox(height: 20),
-                        ElevatedButton.icon(
+                        LiquidGlassButton(
+                          label: l.secureLogin,
+                          icon: Icons.verified_user_rounded,
+                          loading: _loading,
                           onPressed: _loading ? null : _login,
-                          icon: _loading
-                              ? SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: cs.onPrimary,
-                                  ),
-                                )
-                              : const Icon(Icons.verified_user_rounded),
-                          label: Text(l.secureLogin),
                         ),
                         if (_deviceSupportsBiometric) ...[
                           const SizedBox(height: 16),
@@ -345,59 +339,49 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             ],
                           ),
                           const SizedBox(height: 16),
-                          InkWell(
+                          LiquidGlassCard(
                             onTap: _biometricLogin,
-                            borderRadius: BorderRadius.circular(14),
-                            child: Container(
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                color: cs.surfaceContainerLow,
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 44,
-                                    height: 44,
-                                    decoration: BoxDecoration(
-                                      color: cs.surfaceContainerLowest,
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Icon(
-                                      _bioCaps.hasFace && !_bioCaps.hasFingerprint
-                                          ? Icons.face_rounded
-                                          : Icons.fingerprint_rounded,
-                                      size: 28,
-                                      color: cs.secondary,
-                                    ),
+                            borderRadius: 16,
+                            padding: const EdgeInsets.all(14),
+                            child: Row(
+                              children: [
+                                LiquidGlassPill(
+                                  borderRadius: 12,
+                                  padding: const EdgeInsets.all(8),
+                                  child: Icon(
+                                    _bioCaps.hasFace && !_bioCaps.hasFingerprint
+                                        ? Icons.face_rounded
+                                        : Icons.fingerprint_rounded,
+                                    size: 28,
+                                    color: cs.secondary,
                                   ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.end,
-                                      children: [
-                                        Text(
-                                          _bioCaps.hasFace || _bioCaps.hasFingerprint
-                                              ? (_isAr
-                                                  ? 'الدخول بـ ${_bioCaps.label(true)}'
-                                                  : 'Sign in with ${_bioCaps.label(false)}')
-                                              : l.fingerprintLogin,
-                                          style: AppTypography.headlineSm
-                                              .copyWith(color: cs.onSurface),
-                                        ),
-                                        Text(
-                                          _isAr
-                                              ? 'دعم البصمة والتعرف على الوجه (Face Unlock)'
-                                              : 'Supports Fingerprint & Face Unlock',
-                                          style: AppTypography.labelSm.copyWith(
-                                              color: cs.onSurfaceVariant),
-                                        ),
-                                      ],
-                                    ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        _bioCaps.hasFace ||
+                                                _bioCaps.hasFingerprint
+                                            ? (_isAr
+                                                ? 'الدخول بـ ${_bioCaps.label(true)}'
+                                                : 'Sign in with ${_bioCaps.label(false)}')
+                                            : l.fingerprintLogin,
+                                        style: AppTypography.headlineSm
+                                            .copyWith(color: cs.onSurface),
+                                      ),
+                                      Text(
+                                        _isAr
+                                            ? 'دعم البصمة والتعرف على الوجه (Face Unlock)'
+                                            : 'Supports Fingerprint & Face Unlock',
+                                        style: AppTypography.labelSm.copyWith(
+                                            color: cs.onSurfaceVariant),
+                                      ),
+                                    ],
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
@@ -405,12 +389,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  Container(
+                  LiquidGlassCard(
+                    borderRadius: 18,
                     padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: cs.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
@@ -419,25 +400,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             Icon(Icons.info_outline_rounded,
                                 size: 16, color: cs.onSurfaceVariant),
                             const SizedBox(width: 6),
-                            Text(
-                              isAr
-                                  ? 'لا تملك حساباً أو نسيت كلمة المرور؟'
-                                  : "Don't have an account or forgot your password?",
-                              style: AppTypography.labelMd
-                                  .copyWith(color: cs.onSurfaceVariant),
+                            Flexible(
+                              child: Text(
+                                isAr
+                                    ? 'لا تملك حساباً أو نسيت كلمة المرور؟'
+                                    : "Don't have an account or forgot your password?",
+                                style: AppTypography.labelMd
+                                    .copyWith(color: cs.onSurfaceVariant),
+                              ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 8),
-                        OutlinedButton(
+                        const SizedBox(height: 10),
+                        LiquidGlassButton(
+                          label: l.noAccountTitle,
+                          variant: LiquidGlassButtonVariant.secondary,
+                          height: 46,
                           onPressed: _showAccountInfo,
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(double.infinity, 44),
-                            side: BorderSide(color: cs.secondary),
-                          ),
-                          child: Text(l.noAccountTitle,
-                              style: AppTypography.labelLg
-                                  .copyWith(color: cs.secondary)),
                         ),
                       ],
                     ),
@@ -447,6 +426,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
             ),
           ),
+        ),
         ),
       ),
     );
@@ -462,16 +442,13 @@ class _EmergencyBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return LiquidGlassCard(
       onTap: () => context.push('${AppRoutes.emergencyQr}?fromLogin=true'),
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: cs.errorContainer,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
+      borderRadius: 16,
+      tintColor: cs.errorContainer,
+      borderColor: cs.error,
+      padding: const EdgeInsets.all(14),
+      child: Row(
           children: [
             Expanded(
               child: Column(
@@ -529,7 +506,6 @@ class _EmergencyBanner extends StatelessWidget {
             ),
           ],
         ),
-      ),
     );
   }
 }

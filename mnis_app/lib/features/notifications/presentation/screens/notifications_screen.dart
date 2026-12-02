@@ -9,6 +9,7 @@ import '../../../../core/utils/providers.dart';
 import '../../../../core/providers/notifications_provider.dart';
 import '../../../../core/providers/session_provider.dart';
 import '../../../../core/widgets/async_view.dart';
+import '../../../../core/widgets/liquid_glass.dart';
 import '../../../../core/widgets/responsive_center.dart';
 
 class NotificationsScreen extends ConsumerWidget {
@@ -28,11 +29,14 @@ class NotificationsScreen extends ConsumerWidget {
         centerTitle: true,
         title: Text(isAr ? "الإشعارات" : "Notifications",
             style: AppTypography.headlineMd.copyWith(color: cs.onSurface)),
-        backgroundColor: cs.surface,
+        backgroundColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 0,
+        flexibleSpace: const LiquidGlassAppBarBackground(),
         iconTheme: IconThemeData(color: cs.onSurface),
       ),
-      body: Directionality(
+      body: LiquidGlassAmbientBackdrop(
+        child: Directionality(
         textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
         child: AsyncValueView(
           isAr: isAr,
@@ -54,86 +58,73 @@ class NotificationsScreen extends ConsumerWidget {
                   itemBuilder: (context, index) {
                   final n = notifs[index];
                   final isUnread = n.readAt == null;
-                  return Card(
+                  return LiquidGlassCard(
                     margin: const EdgeInsets.only(bottom: 12),
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: BorderSide(
-                        color: isUnread
-                            ? AppColors.primary.withOpacity(0.3)
-                            : cs.outlineVariant.withOpacity(0.5),
-                        width: isUnread ? 1.5 : 1,
-                      ),
-                    ),
-                    color: isUnread
-                        ? AppColors.primary.withOpacity(0.05)
-                        : cs.surfaceContainerLowest,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () {
-                        if (isUnread) {
-                          ref
-                              .read(notificationsProvider.notifier)
-                              .markRead(n.id);
-                        }
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: isUnread
-                                    ? AppColors.primary
-                                    : cs.surfaceContainer,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                Icons.notifications_active_rounded,
-                                size: 20,
-                                color: isUnread
-                                    ? AppColors.onPrimary
-                                    : cs.onSurfaceVariant,
-                              ),
-                            ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    n.title.pick(locale),
-                                    style: AppTypography.bodySm.copyWith(
-                                      fontWeight: isUnread
-                                          ? FontWeight.w700
-                                          : FontWeight.w600,
-                                      color: cs.onSurface,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    n.body.pick(locale),
-                                    style: AppTypography.bodySm
-                                        .copyWith(color: cs.onSurfaceVariant),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    DateFormat.yMMMd(locale.languageCode)
-                                        .add_jm()
-                                        .format(n.sentAt),
-                                    style: AppTypography.labelSm.copyWith(
-                                        color: cs.onSurfaceVariant
-                                            .withOpacity(0.7)),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
+                    borderRadius: 18,
+                    tintColor: isUnread
+                        ? AppColors.primary.withValues(alpha: 0.08)
+                        : null,
+                    borderColor: isUnread ? AppColors.primary : null,
+                    onTap: () {
+                      if (isUnread) {
+                        ref
+                            .read(notificationsProvider.notifier)
+                            .markRead(n.id);
+                      }
+                    },
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: isUnread
+                                ? AppColors.primary
+                                : cs.surfaceContainer,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.notifications_active_rounded,
+                            size: 20,
+                            color: isUnread
+                                ? AppColors.onPrimary
+                                : cs.onSurfaceVariant,
+                          ),
                         ),
-                      ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                n.title.pick(locale),
+                                style: AppTypography.bodySm.copyWith(
+                                  fontWeight: isUnread
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                  color: cs.onSurface,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                n.body.pick(locale),
+                                style: AppTypography.bodySm
+                                    .copyWith(color: cs.onSurfaceVariant),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                DateFormat.yMMMd(locale.languageCode)
+                                    .add_jm()
+                                    .format(n.sentAt),
+                                style: AppTypography.labelSm.copyWith(
+                                    color: cs.onSurfaceVariant
+                                        .withOpacity(0.7)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   );
                 },
@@ -141,6 +132,7 @@ class NotificationsScreen extends ConsumerWidget {
               ),
             );
           },
+        ),
         ),
       ),
     );

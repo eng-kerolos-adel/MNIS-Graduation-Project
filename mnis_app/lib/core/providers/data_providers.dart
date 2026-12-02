@@ -16,6 +16,7 @@ final _uidProvider = Provider<String?>(
 final profileProvider = FutureProvider.autoDispose<PatientProfile>((ref) async {
   ref.watch(_uidProvider);
   final profile = await ref.watch(repositoryProvider).profile();
+  ref.keepAlive();
   unawaited(SecureSessionStore.instance.cacheProfileJson(jsonEncode(profile.toJson())));
   return profile;
 });
@@ -27,6 +28,7 @@ final emergencyCardProvider = FutureProvider.autoDispose<EmergencyCard?>((ref) a
   ref.watch(_uidProvider);
   try {
     final card = await ref.watch(repositoryProvider).emergencyCard();
+    ref.keepAlive();
     await SecureSessionStore.instance.cacheEmergencyCardJson(jsonEncode(card.toJson()));
     return card;
   } catch (_) {
@@ -46,37 +48,49 @@ final emergencyCardUpdatedAtProvider = FutureProvider.autoDispose<DateTime?>(
 final prescriptionsProvider =
     FutureProvider.autoDispose<List<PrescriptionModel>>((ref) async {
   ref.watch(_uidProvider);
-  return ref.watch(repositoryProvider).prescriptions();
+  final list = await ref.watch(repositoryProvider).prescriptions();
+  ref.keepAlive();
+  return list;
 });
 
 final medicationRemindersProvider =
     FutureProvider.autoDispose<List<MedicationReminderModel>>((ref) async {
   ref.watch(_uidProvider);
-  return ref.watch(repositoryProvider).medicationReminders();
+  final list = await ref.watch(repositoryProvider).medicationReminders();
+  ref.keepAlive();
+  return list;
 });
 
 final labResultsProvider =
     FutureProvider.autoDispose<List<LabResultPanel>>((ref) async {
   ref.watch(_uidProvider);
-  return ref.watch(repositoryProvider).labResults();
+  final list = await ref.watch(repositoryProvider).labResults();
+  ref.keepAlive();
+  return list;
 });
 
 final visitsProvider = FutureProvider.autoDispose<List<VisitModel>>((ref) async {
   ref.watch(_uidProvider);
-  return ref.watch(repositoryProvider).visits();
+  final list = await ref.watch(repositoryProvider).visits();
+  ref.keepAlive();
+  return list;
 });
 
 final appointmentsProvider =
     FutureProvider.autoDispose<List<AppointmentModel>>((ref) async {
   ref.watch(_uidProvider);
-  return ref.watch(repositoryProvider).appointments();
+  final list = await ref.watch(repositoryProvider).appointments();
+  ref.keepAlive();
+  return list;
 });
 
 typedef GeoScopeArgs = ({double? lat, double? lng, String? governorate, bool strictGeo});
 
 final doctorsProvider = FutureProvider.autoDispose<List<DoctorOption>>((ref) async {
   ref.watch(_uidProvider);
-  return ref.watch(repositoryProvider).doctors();
+  final list = await ref.watch(repositoryProvider).doctors();
+  ref.keepAlive();
+  return list;
 });
 
 final geoDoctorsProvider = FutureProvider.autoDispose
@@ -92,7 +106,9 @@ final geoDoctorsProvider = FutureProvider.autoDispose
 
 final labsProvider = FutureProvider.autoDispose<List<LabFacilityOption>>((ref) async {
   ref.watch(_uidProvider);
-  return ref.watch(repositoryProvider).labs();
+  final list = await ref.watch(repositoryProvider).labs();
+  ref.keepAlive();
+  return list;
 });
 
 final geoLabsProvider = FutureProvider.autoDispose
@@ -108,19 +124,25 @@ final geoLabsProvider = FutureProvider.autoDispose
 
 final documentsProvider = FutureProvider.autoDispose<List<DocumentModel>>((ref) async {
   ref.watch(_uidProvider);
-  return ref.watch(repositoryProvider).documents();
+  final list = await ref.watch(repositoryProvider).documents();
+  ref.keepAlive();
+  return list;
 });
 
 final renewalsProvider =
     FutureProvider.autoDispose<List<RenewalRequestModel>>((ref) async {
   ref.watch(_uidProvider);
-  return ref.watch(repositoryProvider).renewals();
+  final list = await ref.watch(repositoryProvider).renewals();
+  ref.keepAlive();
+  return list;
 });
 
 final summaryHubProvider =
     FutureProvider.autoDispose<Map<String, dynamic>>((ref) async {
   ref.watch(_uidProvider);
-  return ref.watch(repositoryProvider).summaryHub();
+  final summary = await ref.watch(repositoryProvider).summaryHub();
+  ref.keepAlive();
+  return summary;
 });
 
 // ─── Derived: home screen dashboard numbers ─────────────────────────────────
@@ -133,18 +155,15 @@ class DashboardStats {
 }
 
 final dashboardStatsProvider = FutureProvider.autoDispose<DashboardStats>((ref) async {
-  final repo = ref.watch(repositoryProvider);
-  ref.watch(_uidProvider);
   final results = await Future.wait([
-    repo.visits(),
-    repo.prescriptions(),
-    repo.appointments(),
+    ref.watch(visitsProvider.future),
+    ref.watch(prescriptionsProvider.future),
+    ref.watch(appointmentsProvider.future),
   ]);
-  final visits = results[0] as List<VisitModel>;
+  final visits = List<VisitModel>.from(results[0] as List<VisitModel>)
+    ..sort((a, b) => b.arrivedAt.compareTo(a.arrivedAt));
   final prescriptions = results[1] as List<PrescriptionModel>;
   final appointments = results[2] as List<AppointmentModel>;
-
-  visits.sort((a, b) => b.arrivedAt.compareTo(a.arrivedAt));
   final activeMeds = prescriptions
       .where((p) => p.status == RxStatus.verified || p.status == RxStatus.dispensed)
       .length;
@@ -176,12 +195,10 @@ class TimelineEntry {
 }
 
 final timelineProvider = FutureProvider.autoDispose<List<TimelineEntry>>((ref) async {
-  final repo = ref.watch(repositoryProvider);
-  ref.watch(_uidProvider);
   final results = await Future.wait([
-    repo.visits(),
-    repo.prescriptions(),
-    repo.labResults(),
+    ref.watch(visitsProvider.future),
+    ref.watch(prescriptionsProvider.future),
+    ref.watch(labResultsProvider.future),
   ]);
   final entries = <TimelineEntry>[
     for (final v in results[0] as List<VisitModel>)

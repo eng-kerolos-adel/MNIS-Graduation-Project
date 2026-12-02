@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart' show SvgPicture;
 import '../theme/app_colors.dart';
+import '../widgets/liquid_glass.dart';
 
 /// MNIS Shield logo rendered from SVG string (no assets needed)
 class MnisShieldLogo extends StatelessWidget {
@@ -96,8 +96,19 @@ class StatusBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: backgroundColor,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color.lerp(backgroundColor, Colors.white, 0.18) ?? backgroundColor,
+            backgroundColor,
+          ],
+        ),
         borderRadius: BorderRadius.circular(9999),
+        border: Border.all(
+          color: textColor.withValues(alpha: 0.18),
+          width: 0.8,
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -205,7 +216,10 @@ class MedicalCardGradient extends StatelessWidget {
           ),
         ],
       ),
-      child: child,
+      child: LiquidGlassRimOverlay(
+        borderRadius: borderRadius,
+        child: child,
+      ),
     );
   }
 }

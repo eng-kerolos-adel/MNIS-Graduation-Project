@@ -136,15 +136,31 @@ abstract class AppTheme {
             : AppColors.surfaceContainerLowest,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(16),
           side: BorderSide(
             color: isDark
-                ? AppColors.outlineVariantDark.withOpacity(0.4)
-                : AppColors.outlineVariant.withOpacity(0.5),
+                ? AppColors.outlineVariantDark.withValues(alpha: 0.35)
+                : AppColors.outlineVariant.withValues(alpha: 0.35),
           ),
         ),
-        shadowColor: AppColors.primary.withOpacity(0.05),
+        shadowColor: AppColors.primary.withValues(alpha: 0.05),
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      ),
+
+      // ── Dialog ────────────────────────────────────────────────────────────
+      dialogTheme: DialogThemeData(
+        backgroundColor: isDark
+            ? AppColors.surfaceContainerLowDark
+            : AppColors.surfaceContainerLowest,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: BorderSide(
+            color: isDark
+                ? AppColors.outlineVariantDark.withValues(alpha: 0.35)
+                : AppColors.outlineVariant.withValues(alpha: 0.35),
+          ),
+        ),
       ),
 
       // ── Elevated Button ───────────────────────────────────────────────────
@@ -153,10 +169,30 @@ abstract class AppTheme {
           backgroundColor: cs.primary,
           foregroundColor: cs.onPrimary,
           minimumSize: const Size(double.infinity, 52),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: Colors.white.withValues(alpha: isDark ? 0.22 : 0.34),
+              width: 1.0,
+            ),
+          ),
           textStyle: AppTypography.headlineSm,
-          elevation: 0,
+          elevation: 2,
+          shadowColor: AppColors.primary.withValues(alpha: 0.26),
+        ),
+      ),
+
+      // ── Filled Button ─────────────────────────────────────────────────────
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+              color: Colors.white.withValues(alpha: isDark ? 0.18 : 0.28),
+              width: 0.9,
+            ),
+          ),
+          textStyle: AppTypography.labelLg,
         ),
       ),
 
@@ -164,10 +200,16 @@ abstract class AppTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: cs.secondary,
+          backgroundColor: isDark
+              ? Colors.white.withValues(alpha: 0.06)
+              : Colors.white.withValues(alpha: 0.72),
           minimumSize: const Size(double.infinity, 52),
           shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          side: BorderSide(color: cs.secondary, width: 1.5),
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          side: BorderSide(
+            color: cs.secondary.withValues(alpha: 0.45),
+            width: 1.2,
+          ),
           textStyle: AppTypography.headlineSm,
         ),
       ),
@@ -177,33 +219,44 @@ abstract class AppTheme {
         style: TextButton.styleFrom(
           foregroundColor: cs.secondary,
           textStyle: AppTypography.labelLg,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
+      ),
+
+      // ── Floating Action Button ────────────────────────────────────────────
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: cs.primary,
+        foregroundColor: cs.onPrimary,
+        elevation: 4,
+        shape: const StadiumBorder(),
       ),
 
       // ── Input Decoration ──────────────────────────────────────────────────
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: isDark
-            ? AppColors.surfaceContainerLowDark
-            : AppColors.surfaceContainerLow,
+            ? AppColors.surfaceContainerLowDark.withValues(alpha: 0.46)
+            : Colors.white.withValues(alpha: 0.52),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide(
-              color: isDark ? AppColors.outlineDark : AppColors.outline),
+              color: Colors.white.withValues(alpha: isDark ? 0.16 : 0.70)),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide(
-              color: isDark
-                  ? AppColors.outlineVariantDark
-                  : AppColors.outlineVariant),
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.16)
+                : Colors.white.withValues(alpha: 0.78),
+          ),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: cs.secondary, width: 2),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: cs.secondary, width: 1.8),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide(color: cs.error),
         ),
         contentPadding:
@@ -216,12 +269,15 @@ abstract class AppTheme {
       // ── Chip ─────────────────────────────────────────────────────────────
       chipTheme: ChipThemeData(
         backgroundColor: isDark
-            ? AppColors.surfaceContainerHighDark
-            : AppColors.surfaceContainerHigh,
-        selectedColor: cs.primaryContainer,
+            ? AppColors.surfaceContainerHighDark.withValues(alpha: 0.72)
+            : Colors.white.withValues(alpha: 0.84),
+        selectedColor: cs.primary,
         labelStyle: AppTypography.labelMd,
         shape: const StadiumBorder(),
-        side: BorderSide.none,
+        side: BorderSide(
+          color: (isDark ? AppColors.outlineVariantDark : AppColors.outlineVariant)
+              .withValues(alpha: 0.35),
+        ),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       ),
 

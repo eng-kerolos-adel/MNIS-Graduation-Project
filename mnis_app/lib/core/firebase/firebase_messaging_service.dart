@@ -66,7 +66,11 @@ class FirebaseMessagingService {
             _localNotifs.resolvePlatformSpecificImplementation<
                 AndroidFlutterLocalNotificationsPlugin>();
         await androidImpl?.createNotificationChannel(_androidChannel);
-        await androidImpl?.requestNotificationsPermission();
+        if (androidImpl != null) {
+          unawaited(
+            androidImpl.requestNotificationsPermission().catchError((_) => null),
+          );
+        }
         await FirebaseMessaging.instance
             .setForegroundNotificationPresentationOptions(
           alert: true,
@@ -90,13 +94,14 @@ class FirebaseMessagingService {
       _routeCtrl.add(routeForNotificationType(type));
     });
 
-    try {
-      final initial = await FirebaseMessaging.instance.getInitialMessage();
-      if (initial != null) {
-        final type = (initial.data['type'] as String?) ?? 'GENERAL';
-        _routeCtrl.add(routeForNotificationType(type));
-      }
-    } catch (_) {}
+    unawaited(
+      FirebaseMessaging.instance.getInitialMessage().then((initial) {
+        if (initial != null) {
+          final type = (initial.data['type'] as String?) ?? 'GENERAL';
+          _routeCtrl.add(routeForNotificationType(type));
+        }
+      }).catchError((_) {}),
+    );
   }
 
   Future<void> _showLocalNotification(RemoteMessage message) async {

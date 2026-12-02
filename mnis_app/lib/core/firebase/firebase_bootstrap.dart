@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -64,29 +66,37 @@ class FirebaseBootstrap {
       }
     }
 
-    try {
-      await _activateAppCheck();
-    } catch (_) {
-      /* App Check stays best-effort in dev */
-    }
-
     if (!kIsWeb) {
       FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
-      try {
-        await FirebaseCrashlytics.instance
-            .setCrashlyticsCollectionEnabled(!useEmulators);
-        FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError;
-        PlatformDispatcher.instance.onError = (error, stack) {
-          FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
-          return true;
-        };
-      } catch (_) {
-        /* Crashlytics unavailable */
-      }
     }
 
-    await FirebaseRemoteConfigService.instance.initialize();
-    await FirebaseMessagingService.instance.initialize();
+    // Run non-essential Firebase services concurrently after core boot so
+    // runApp() launches immediately on frame 1 without network/IPC stalls.
+    unawaited(_initializeServices());
+  }
+
+  static Future<void> _initializeServices() async {
+    await Future.wait<void>([
+      _activateAppCheck().catchError((_) {
+        /* App Check stays best-effort in dev */
+      }),
+      _configureCrashlytics().catchError((_) {
+        /* Crashlytics unavailable */
+      }),
+      FirebaseRemoteConfigService.instance.initialize().catchError((_) {}),
+      FirebaseMessagingService.instance.initialize().catchError((_) {}),
+    ]);
+  }
+
+  static Future<void> _configureCrashlytics() async {
+    if (kIsWeb) return;
+    await FirebaseCrashlytics.instance
+        .setCrashlyticsCollectionEnabled(!useEmulators);
+    FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError;
+    PlatformDispatcher.instance.onError = (error, stack) {
+      FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+      return true;
+    };
   }
 
   static Future<void> _activateAppCheck() async {

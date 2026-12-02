@@ -194,7 +194,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             ],
           ),
           StatefulShellBranch(
-            preload: true,
+            preload: false,
             routes: [
               GoRoute(
                 path: AppRoutes.medicalFile,
@@ -206,7 +206,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             ],
           ),
           StatefulShellBranch(
-            preload: true,
+            preload: false,
             routes: [
               GoRoute(
                 path: AppRoutes.labResults,
@@ -218,7 +218,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             ],
           ),
           StatefulShellBranch(
-            preload: true,
+            preload: false,
             routes: [
               GoRoute(
                 path: AppRoutes.prescriptions,
@@ -230,7 +230,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             ],
           ),
           StatefulShellBranch(
-            preload: true,
+            preload: false,
             routes: [
               GoRoute(
                 path: AppRoutes.qrTab,
@@ -254,7 +254,7 @@ CustomTransitionPage<void> _fadeTransition({
   return CustomTransitionPage<void>(
     key: key,
     child: child,
-    transitionDuration: const Duration(milliseconds: 400),
+    transitionDuration: const Duration(milliseconds: 200),
     transitionsBuilder: (context, animation, secondaryAnimation, child) =>
         FadeTransition(opacity: animation, child: child),
   );
@@ -267,7 +267,7 @@ CustomTransitionPage<void> _slideTransition({
   return CustomTransitionPage<void>(
     key: key,
     child: child,
-    transitionDuration: const Duration(milliseconds: 350),
+    transitionDuration: const Duration(milliseconds: 220),
     transitionsBuilder: (context, animation, secondaryAnimation, child) {
       final tween = Tween(
         begin: const Offset(1.0, 0.0),

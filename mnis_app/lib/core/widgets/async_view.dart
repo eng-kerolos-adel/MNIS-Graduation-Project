@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shimmer/shimmer.dart';
 
 import '../theme/app_typography.dart';
 import '../utils/error_messages.dart';
 
 /// Standard loading / error / data handling for an [AsyncValue], with a
-/// shimmer skeleton on loading and a retry button on error.
+/// lightweight pulse skeleton on loading and a retry button on error.
 class AsyncValueView<T> extends StatelessWidget {
   final AsyncValue<T> value;
   final Widget Function(BuildContext context, T data) builder;
@@ -29,22 +28,7 @@ class AsyncValueView<T> extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return value.when(
       data: (d) => builder(context, d),
-      loading: () => Shimmer.fromColors(
-        baseColor: isDark
-            ? cs.surfaceContainerHigh.withOpacity(0.55)
-            : cs.surfaceContainerHigh.withOpacity(0.7),
-        highlightColor: isDark
-            ? cs.surfaceContainerHighest.withOpacity(0.85)
-            : cs.surfaceContainerLowest,
-        child: Container(
-          height: loadingHeight,
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: cs.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(18),
-          ),
-        ),
-      ),
+      loading: () => _PulseSkeleton(height: loadingHeight, isDark: isDark),
       error: (err, st) => Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
@@ -108,6 +92,58 @@ class EmptyState extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PulseSkeleton extends StatefulWidget {
+  final double height;
+  final bool isDark;
+  const _PulseSkeleton({required this.height, required this.isDark});
+
+  @override
+  State<_PulseSkeleton> createState() => _PulseSkeletonState();
+}
+
+class _PulseSkeletonState extends State<_PulseSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _opacity;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..repeat(reverse: true);
+    _opacity = Tween<double>(begin: 0.45, end: 0.85).animate(
+      CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final fill = widget.isDark
+        ? cs.surfaceContainerHigh.withValues(alpha: 0.55)
+        : cs.surfaceContainerHigh.withValues(alpha: 0.72);
+    return FadeTransition(
+      opacity: _opacity,
+      child: Container(
+        height: widget.height,
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: BorderRadius.circular(18),
         ),
       ),
     );

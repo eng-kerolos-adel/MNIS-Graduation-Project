@@ -13,6 +13,7 @@ import '../../../../core/utils/providers.dart';
 import '../../../../core/utils/shared_widgets.dart';
 import '../../../../core/widgets/account_sheet.dart';
 import '../../../../core/widgets/async_view.dart';
+import '../../../../core/widgets/liquid_glass.dart';
 import '../../../../core/widgets/patient_avatar.dart';
 import '../../../../core/widgets/responsive_center.dart';
 
@@ -28,7 +29,7 @@ class MedicalFileScreen extends ConsumerWidget {
     final profileAsync = ref.watch(profileProvider);
 
     return Scaffold(
-      backgroundColor: cs.surface,
+      backgroundColor: Colors.transparent,
       body: Directionality(
         textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
         child: RefreshIndicator(
@@ -46,8 +47,11 @@ class MedicalFileScreen extends ConsumerWidget {
             slivers: [
               SliverAppBar(
                 pinned: true,
-                backgroundColor: cs.surface.withOpacity(0.9),
+                backgroundColor: Colors.transparent,
                 surfaceTintColor: Colors.transparent,
+                elevation: 0,
+                scrolledUnderElevation: 0,
+                flexibleSpace: const LiquidGlassAppBarBackground(),
                 title: Row(
                   children: [
                     const MnisShieldLogo(size: 28),
@@ -169,7 +173,9 @@ class MedicalFileScreen extends ConsumerWidget {
                                   l: l, cs: cs, isAr: isAr, locale: locale, entries: entries),
                             );
                           }),
-                          const SizedBox(height: 24),
+                          SizedBox(
+                              height:
+                                  LiquidGlassMetrics.navBarClearance(context)),
                         ],
                       ),
                     ),
@@ -198,15 +204,9 @@ class _PatientCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: cs.outlineVariant.withOpacity(0.45)),
-        boxShadow: [
-          BoxShadow(color: AppColors.primary.withOpacity(0.06), blurRadius: 14),
-        ],
-      ),
+    return LiquidGlassCard(
+      borderRadius: 20,
+      elevated: true,
       child: Stack(
         children: [
           PositionedDirectional(
@@ -1275,17 +1275,10 @@ class _SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return LiquidGlassCard(
+      borderRadius: 18,
+      borderColor: accentBorder ? cs.primary : null,
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: accentBorder
-              ? cs.primary.withOpacity(0.35)
-              : cs.outlineVariant.withOpacity(0.45),
-        ),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

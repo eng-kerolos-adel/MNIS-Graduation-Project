@@ -10,7 +10,9 @@ import 'package:mnis_app/core/models/models.dart';
 import 'package:mnis_app/core/providers/data_providers.dart';
 import 'package:mnis_app/core/providers/session_provider.dart';
 import 'package:mnis_app/core/router/app_router.dart';
+import 'package:mnis_app/core/theme/app_theme.dart';
 import 'package:mnis_app/core/widgets/account_sheet.dart';
+import 'package:mnis_app/core/widgets/liquid_glass.dart';
 import 'package:mnis_app/main.dart';
 
 class _TestSessionController extends SessionController {
@@ -254,5 +256,109 @@ void main() {
       ),
       isTrue,
     );
+  });
+
+  testWidgets(
+      'LiquidGlass components render cleanly in Light & Dark themes and RTL Arabic',
+      (WidgetTester tester) async {
+    Widget buildHarness(ThemeData theme) {
+      return MaterialApp(
+        theme: theme,
+        locale: const Locale('ar'),
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Scaffold(
+            floatingActionButton: LiquidGlassFab(
+              icon: Icons.add_rounded,
+              label: 'إضافة',
+              onPressed: () {},
+            ),
+            body: LiquidGlassAmbientBackdrop(
+              child: CustomScrollView(
+                slivers: [
+                  const SliverAppBar(
+                    pinned: true,
+                    backgroundColor: Colors.transparent,
+                    flexibleSpace: LiquidGlassAppBarBackground(),
+                    title: Text('MNIS'),
+                  ),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        children: [
+                          const LiquidGlassSurface(
+                            padding: EdgeInsets.all(16),
+                            child: Text('ملفي الطبي'),
+                          ),
+                          const SizedBox(height: 12),
+                          LiquidGlassCard(
+                            onTap: () {},
+                            padding: const EdgeInsets.all(14),
+                            child: const Text('بطاقة طبية'),
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              LiquidGlassChip(
+                                label: 'الكل',
+                                selected: true,
+                                onTap: () {},
+                              ),
+                              const SizedBox(width: 8),
+                              const LiquidGlassPill(
+                                padding: EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 8),
+                                child: Text('EN'),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          LiquidGlassButton(
+                            label: 'دخول آمن',
+                            icon: Icons.verified_user_rounded,
+                            onPressed: () {},
+                          ),
+                          const SizedBox(height: 12),
+                          LiquidGlassButton(
+                            label: 'إجراء ثانوي',
+                            variant: LiquidGlassButtonVariant.secondary,
+                            onPressed: () {},
+                          ),
+                          const SizedBox(height: 12),
+                          const LiquidGlassDialog(
+                            title: Text('تنبيه'),
+                            content: Text('محتوى تجريبي'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(buildHarness(AppTheme.light));
+    await tester.pumpAndSettle();
+    expect(find.byType(LiquidGlassSurface), findsNWidgets(3));
+    expect(find.byType(LiquidGlassCard), findsOneWidget);
+    expect(find.byType(LiquidGlassButton), findsNWidgets(2));
+    expect(find.byType(LiquidGlassChip), findsOneWidget);
+    expect(find.byType(LiquidGlassFab), findsOneWidget);
+    expect(find.byType(LiquidGlassDialog), findsOneWidget);
+    expect(find.byType(LiquidGlassPill), findsOneWidget);
+    expect(find.byType(LiquidGlassAppBarBackground), findsOneWidget);
+    expect(find.text('ملفي الطبي'), findsOneWidget);
+
+    await tester.pumpWidget(buildHarness(AppTheme.dark));
+    await tester.pumpAndSettle();
+    expect(find.byType(LiquidGlassSurface), findsNWidgets(3));
+    expect(find.byType(LiquidGlassButton), findsNWidgets(2));
+    expect(find.text('ملفي الطبي'), findsOneWidget);
   });
 }

@@ -19,6 +19,7 @@ import '../../../../core/utils/providers.dart';
 import '../../../../core/utils/shared_widgets.dart';
 import '../../../../core/widgets/account_sheet.dart';
 import '../../../../core/widgets/async_view.dart';
+import '../../../../core/widgets/liquid_glass.dart';
 import '../../../../core/widgets/patient_avatar.dart';
 import '../../../../core/widgets/responsive_center.dart';
 
@@ -47,7 +48,7 @@ class _PrescriptionsScreenState extends ConsumerState<PrescriptionsScreen> {
     final remindersAsync = ref.watch(medicationRemindersProvider);
 
     return Scaffold(
-      backgroundColor: cs.surface,
+      backgroundColor: Colors.transparent,
       body: Directionality(
         textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
         child: RefreshIndicator(
@@ -67,8 +68,11 @@ class _PrescriptionsScreenState extends ConsumerState<PrescriptionsScreen> {
             slivers: [
               SliverAppBar(
                 pinned: true,
-                backgroundColor: cs.surface.withOpacity(0.9),
+                backgroundColor: Colors.transparent,
                 surfaceTintColor: Colors.transparent,
+                elevation: 0,
+                scrolledUnderElevation: 0,
+                flexibleSpace: const LiquidGlassAppBarBackground(),
                 title: Row(
                   children: [
                     const MnisShieldLogo(size: 28),
@@ -154,8 +158,9 @@ class _PrescriptionsScreenState extends ConsumerState<PrescriptionsScreen> {
                           const SizedBox(height: 12),
                           remindersAsync.when(
                             data: (reminders) {
-                              if (reminders.isEmpty)
+                              if (reminders.isEmpty) {
                                 return const SizedBox.shrink();
+                              }
                               unawaited(MedicationReminderService.instance
                                   .syncReminders(reminders, isAr: isAr));
                               return Column(
@@ -331,7 +336,9 @@ class _PrescriptionsScreenState extends ConsumerState<PrescriptionsScreen> {
                                         locale: locale,
                                         conditions: patient.chronicConditions),
                           ),
-                          const SizedBox(height: 24),
+                          SizedBox(
+                              height:
+                                  LiquidGlassMetrics.navBarClearance(context)),
                         ],
                       ),
                     ),
@@ -359,19 +366,10 @@ class _Chip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return LiquidGlassChip(
+      label: label,
+      selected: selected,
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected ? cs.primary : cs.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Text(label,
-            style: AppTypography.labelMd.copyWith(
-                color: selected ? cs.onPrimary : cs.onSurfaceVariant)),
-      ),
     );
   }
 }
@@ -393,13 +391,11 @@ class _SafetyCheckBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasAllergies = allergies.isNotEmpty;
     final names = allergies.map((a) => a.pick(locale)).join('، ');
-    return Container(
+    return LiquidGlassCard(
+      borderRadius: 16,
+      tintColor: cs.tertiaryContainer.withValues(alpha: 0.25),
+      borderColor: cs.tertiary,
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: cs.tertiaryContainer.withOpacity(0.2),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: cs.tertiary.withOpacity(0.25)),
-      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -512,15 +508,19 @@ class _PrescriptionCardState extends ConsumerState<_PrescriptionCard> {
     final isAr = widget.isAr;
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => LiquidGlassDialog(
         title: Text(l.requestRenewalConfirmTitle),
         content: Text(l.requestRenewalConfirmBody),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: Text(l.cancel)),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, true), child: Text(l.send)),
+          LiquidGlassButton(
+            label: l.send,
+            fullWidth: false,
+            height: 42,
+            onPressed: () => Navigator.pop(ctx, true),
+          ),
         ],
       ),
     );
@@ -549,15 +549,8 @@ class _PrescriptionCardState extends ConsumerState<_PrescriptionCard> {
     final df = DateFormat.yMMMd(isAr ? 'ar' : 'en');
     final status = _statusStyle(cs, isAr);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: cs.outlineVariant.withOpacity(0.45)),
-        boxShadow: [
-          BoxShadow(color: AppColors.primary.withOpacity(0.06), blurRadius: 12)
-        ],
-      ),
+    return LiquidGlassCard(
+      borderRadius: 18,
       child: Stack(
         children: [
           PositionedDirectional(
@@ -875,14 +868,10 @@ class _ChronicConditionsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return LiquidGlassCard(
       margin: const EdgeInsets.only(top: 14),
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cs.outlineVariant.withOpacity(0.5)),
-      ),
+      borderRadius: 18,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -952,13 +941,11 @@ class _MedicationRemindersPanel extends StatelessWidget {
     final loc = Locale(isAr ? 'ar' : 'en');
     final activeCount = reminders.where((r) => r.isActive).length;
 
-    return Container(
+    return LiquidGlassCard(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: cs.secondaryContainer.withOpacity(0.28),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: cs.secondary.withOpacity(0.28)),
-      ),
+      borderRadius: 18,
+      tintColor: cs.secondaryContainer.withValues(alpha: 0.28),
+      borderColor: cs.secondary,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

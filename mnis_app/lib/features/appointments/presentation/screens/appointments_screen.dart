@@ -19,6 +19,7 @@ import '../../../../core/utils/error_messages.dart';
 import '../../../../core/utils/providers.dart';
 import '../../../../core/utils/shared_widgets.dart';
 import '../../../../core/widgets/async_view.dart';
+import '../../../../core/widgets/liquid_glass.dart';
 import '../../../../core/widgets/responsive_center.dart';
 
 class AppointmentsScreen extends ConsumerStatefulWidget {
@@ -37,18 +38,11 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
     required VoidCallback onTap,
     IconData? icon,
   }) {
-    final cs = Theme.of(context).colorScheme;
-    final fg = selected ? AppColors.onPrimary : AppColors.onSurface;
-
-    return ChoiceChip(
-      avatar: icon == null ? null : Icon(icon, size: 16, color: fg),
-      label: Text(label),
-      labelStyle: TextStyle(color: fg),
-      selectedColor: AppColors.primary,
-      backgroundColor: AppColors.surfaceContainerHigh,
-      showCheckmark: false,
+    return LiquidGlassChip(
+      label: label,
       selected: selected,
-      onSelected: (_) => onTap(),
+      onTap: onTap,
+      icon: icon,
     );
   }
 
@@ -63,6 +57,10 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
       backgroundColor: cs.surface,
       appBar: AppBar(
         centerTitle: true,
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        flexibleSpace: const LiquidGlassAppBarBackground(),
         title: Text(l.appointmentsTitle),
         leading: IconButton(
           icon: Icon(
@@ -70,12 +68,13 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
           onPressed: () => context.pop(),
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: LiquidGlassFab(
         onPressed: () => _openRequestSheet(context),
-        icon: const Icon(Icons.add_rounded),
-        label: Text(l.requestAppointment),
+        icon: Icons.add_rounded,
+        label: l.requestAppointment,
       ),
-      body: Directionality(
+      body: LiquidGlassAmbientBackdrop(
+        child: Directionality(
         textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
         child: RefreshIndicator(
           onRefresh: () async {
@@ -177,6 +176,7 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
             },
           ),
         ),
+        ),
       ),
     );
   }
@@ -266,15 +266,9 @@ class _AppointmentTile extends ConsumerWidget {
     final s = _style();
     final date = appt.scheduledAt ?? appt.preferredDate;
 
-    return Container(
+    return LiquidGlassCard(
+      borderRadius: 18,
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: [
-          BoxShadow(color: AppColors.primary.withOpacity(0.05), blurRadius: 10)
-        ],
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
@@ -370,16 +364,20 @@ class _AppointmentTile extends ConsumerWidget {
                 onPressed: () async {
                   final confirm = await showDialog<bool>(
                     context: context,
-                    builder: (ctx) => AlertDialog(
+                    builder: (ctx) => LiquidGlassDialog(
                       title: Text(l.cancelAppointment),
                       content: Text(l.cancelAppointmentConfirm),
                       actions: [
                         TextButton(
                             onPressed: () => Navigator.pop(ctx, false),
                             child: Text(l.notNow)),
-                        FilledButton(
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: Text(l.cancelAppointment)),
+                        LiquidGlassButton(
+                          label: l.cancelAppointment,
+                          variant: LiquidGlassButtonVariant.destructive,
+                          fullWidth: false,
+                          height: 42,
+                          onPressed: () => Navigator.pop(ctx, true),
+                        ),
                       ],
                     ),
                   );
@@ -631,11 +629,12 @@ class _RequestAppointmentSheetState
       child: Padding(
         padding:
             EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-        child: Container(
+        child: LiquidGlassSurface(
+          borderRadius: 28,
+          blurSigma: 24.0,
+          lightOpacity: 0.46,
+          darkOpacity: 0.50,
           margin: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-              color: cs.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(24)),
           padding: const EdgeInsets.all(20),
           child: SingleChildScrollView(
             child: Column(
@@ -1186,25 +1185,21 @@ class _RequestAppointmentSheetState
                       runSpacing: 6,
                       children: [
                         for (final s in _slots)
-                          ChoiceChip(
-                            label: Text(s),
+                          LiquidGlassChip(
+                            label: s,
                             selected: _selectedTime == s,
-                            onSelected: (sel) =>
-                                setState(() => _selectedTime = sel ? s : null),
+                            onTap: () => setState(() =>
+                                _selectedTime = _selectedTime == s ? null : s),
                           ),
                       ],
                     ),
                 ],
                 const SizedBox(height: 20),
-                ElevatedButton(
+                LiquidGlassButton(
+                  label: l.submitRequest,
+                  icon: Icons.check_rounded,
+                  loading: _busy,
                   onPressed: _busy ? null : _submit,
-                  child: _busy
-                      ? SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: cs.onPrimary))
-                      : Text(l.submitRequest),
                 ),
               ],
             ),

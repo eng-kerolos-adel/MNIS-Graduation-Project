@@ -20,6 +20,7 @@ import '../../../../core/utils/error_messages.dart';
 import '../../../../core/utils/providers.dart';
 import '../../../../core/utils/shared_widgets.dart';
 import '../../../../core/widgets/async_view.dart';
+import '../../../../core/widgets/liquid_glass.dart';
 import '../../../../core/widgets/responsive_center.dart';
 
 const _allowedExtensions = ['jpg', 'jpeg', 'png', 'webp', 'pdf'];
@@ -47,6 +48,10 @@ class DocumentsScreen extends ConsumerWidget {
       backgroundColor: cs.surface,
       appBar: AppBar(
         centerTitle: true,
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        flexibleSpace: const LiquidGlassAppBarBackground(),
         title: Text(l.myDocuments),
         leading: IconButton(
           icon: Icon(
@@ -54,12 +59,13 @@ class DocumentsScreen extends ConsumerWidget {
           onPressed: () => context.pop(),
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: LiquidGlassFab(
         onPressed: () => _openUploadSheet(context),
-        icon: const Icon(Icons.upload_file_rounded),
-        label: Text(l.uploadDocument),
+        icon: Icons.upload_file_rounded,
+        label: l.uploadDocument,
       ),
-      body: Directionality(
+      body: LiquidGlassAmbientBackdrop(
+        child: Directionality(
         textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
         child: RefreshIndicator(
           onRefresh: () async {
@@ -102,6 +108,7 @@ class DocumentsScreen extends ConsumerWidget {
               );
             },
           ),
+        ),
         ),
       ),
     );
@@ -167,15 +174,9 @@ class _DocumentTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final df = DateFormat.yMMMd(isAr ? 'ar' : 'en');
     final pending = doc.status == DocumentStatus.pendingReview;
-    return Container(
+    return LiquidGlassCard(
+      borderRadius: 18,
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: [
-          BoxShadow(color: AppColors.primary.withOpacity(0.05), blurRadius: 10)
-        ],
-      ),
       child: Row(
         children: [
           Container(
@@ -407,11 +408,12 @@ class _UploadSheetState extends ConsumerState<_UploadSheet> {
       child: Padding(
         padding:
             EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-        child: Container(
+        child: LiquidGlassSurface(
+          borderRadius: 28,
+          blurSigma: 24.0,
+          lightOpacity: 0.46,
+          darkOpacity: 0.50,
           margin: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-              color: cs.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(24)),
           padding: const EdgeInsets.all(20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -471,15 +473,11 @@ class _UploadSheetState extends ConsumerState<_UploadSheet> {
                 ),
               ],
               const SizedBox(height: 20),
-              ElevatedButton(
+              LiquidGlassButton(
+                label: l.uploadDocument,
+                icon: Icons.upload_file_rounded,
+                loading: _busy,
                 onPressed: (_busy || !canSubmit) ? null : _upload,
-                child: _busy
-                    ? SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: cs.onPrimary))
-                    : Text(l.uploadDocument),
               ),
             ],
           ),

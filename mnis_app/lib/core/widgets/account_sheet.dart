@@ -20,6 +20,7 @@ import '../theme/app_typography.dart';
 import '../utils/biometric_enrollment.dart';
 import '../utils/error_messages.dart';
 import '../utils/providers.dart';
+import 'liquid_glass.dart';
 import 'patient_avatar.dart';
 
 /// The account/profile bottom sheet reachable from the avatar button on every
@@ -79,15 +80,15 @@ class _AccountSheet extends ConsumerWidget {
           ),
           child: SafeArea(
             top: false,
-            child: Container(
+            child: LiquidGlassSurface(
               key: const Key('account-sheet-card'),
+              borderRadius: 28,
+              blurSigma: 24.0,
               margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-            decoration: BoxDecoration(
-              color: cs.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(24),
-            ),
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-            child: Material(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+              lightOpacity: 0.44,
+              darkOpacity: 0.48,
+              child: Material(
               type: MaterialType.transparency,
               child: SingleChildScrollView(
                 child: Column(
@@ -195,16 +196,20 @@ class _AccountSheet extends ConsumerWidget {
                           builder: (ctx) => Directionality(
                             textDirection:
                                 isAr ? TextDirection.rtl : TextDirection.ltr,
-                            child: AlertDialog(
+                            child: LiquidGlassDialog(
                               title: Text(l.logoutConfirmTitle),
                               content: Text(l.logoutConfirmBody),
                               actions: [
                                 TextButton(
                                     onPressed: () => Navigator.pop(ctx, false),
                                     child: Text(l.cancel)),
-                                FilledButton(
-                                    onPressed: () => Navigator.pop(ctx, true),
-                                    child: Text(l.logout)),
+                                LiquidGlassButton(
+                                  label: l.logout,
+                                  variant: LiquidGlassButtonVariant.destructive,
+                                  fullWidth: false,
+                                  height: 42,
+                                  onPressed: () => Navigator.pop(ctx, true),
+                                ),
                               ],
                             ),
                           ),
@@ -368,7 +373,7 @@ class _BiometricToggleTileState extends ConsumerState<_BiometricToggleTile> {
     final passCtrl = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => LiquidGlassDialog(
         title: Text(
           isAr ? 'تأكيد كلمة المرور لتفعيل البصمة' : 'Confirm Password',
         ),
@@ -400,9 +405,11 @@ class _BiometricToggleTileState extends ConsumerState<_BiometricToggleTile> {
             onPressed: () => Navigator.pop(ctx, false),
             child: Text(l.cancel),
           ),
-          FilledButton(
+          LiquidGlassButton(
+            label: l.enable,
+            fullWidth: false,
+            height: 42,
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l.enable),
           ),
         ],
       ),
@@ -624,16 +631,19 @@ class _PermissionsManagerSheetState extends State<_PermissionsManagerSheet> {
             maxWidth: 540,
             maxHeight: MediaQuery.sizeOf(context).height * 0.88,
           ),
-          child: Container(
-            key: const Key('permissions-sheet-card'),
-            decoration: BoxDecoration(
-            color: cs.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
           child: SafeArea(
             top: false,
-            child: _loading || snap == null
+            child: LiquidGlassSurface(
+              key: const Key('permissions-sheet-card'),
+              borderRadius: 28,
+              blurSigma: 24.0,
+              lightOpacity: 0.44,
+              darkOpacity: 0.48,
+              margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+              child: Material(
+                type: MaterialType.transparency,
+                child: _loading || snap == null
                 ? const SizedBox(
                     height: 180,
                     child: Center(child: CircularProgressIndicator()),
@@ -719,6 +729,7 @@ class _PermissionsManagerSheetState extends State<_PermissionsManagerSheet> {
                   ],
                 ),
               ),
+              ),
           ),
         ),
       ),
@@ -797,61 +808,56 @@ class _AiAssistantDialogState extends State<_AiAssistantDialog> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return AlertDialog(
+    return LiquidGlassDialog(
       title: Text(
         widget.isAr
             ? 'المساعد الصحي الذكي (Gemini)'
             : 'AI Health Assistant (Gemini)',
       ),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: _ctrl,
-                maxLines: 3,
-                decoration: InputDecoration(
-                  hintText: widget.isAr
-                      ? 'اسأل عن مصطلح طبي أو نصيحة صحية عامة (بدون رقم قومي)...'
-                      : 'Ask about a medical term or general health info (no National ID)...',
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 10),
-                Text(_error!, style: TextStyle(color: cs.error, fontSize: 12)),
-              ],
-              if (_answer != null) ...[
-                const SizedBox(height: 12),
-                Text(_answer!, style: AppTypography.bodySm),
-                if (_disclaimer != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    _disclaimer!,
-                    style: AppTypography.labelSm
-                        .copyWith(color: cs.onSurfaceVariant),
-                  ),
-                ],
-              ],
-            ],
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _ctrl,
+            maxLines: 3,
+            decoration: InputDecoration(
+              hintText: widget.isAr
+                  ? 'اسأل عن مصطلح طبي أو نصيحة صحية عامة (بدون رقم قومي)...'
+                  : 'Ask about a medical term or general health info (no National ID)...',
+            ),
           ),
-        ),
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Text(_error!, style: TextStyle(color: cs.error, fontSize: 12)),
+          ],
+          if (_answer != null) ...[
+            const SizedBox(height: 12),
+            Text(_answer!, style: AppTypography.bodySm),
+            if (_disclaimer != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _disclaimer!,
+                style: AppTypography.labelSm
+                    .copyWith(color: cs.onSurfaceVariant),
+              ),
+            ],
+          ],
+        ],
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: Text(widget.isAr ? 'إغلاق' : 'Close'),
         ),
-        FilledButton(
+        LiquidGlassButton(
+          label: _busy
+              ? (widget.isAr ? 'جاري التحليل...' : 'Thinking...')
+              : (widget.isAr ? 'اسأل المساعد' : 'Ask AI'),
+          fullWidth: false,
+          height: 42,
+          loading: _busy,
           onPressed: _busy ? null : _ask,
-          child: Text(
-            _busy
-                ? (widget.isAr ? 'جاري التحليل...' : 'Thinking...')
-                : (widget.isAr ? 'اسأل المساعد' : 'Ask AI'),
-          ),
         ),
       ],
     );

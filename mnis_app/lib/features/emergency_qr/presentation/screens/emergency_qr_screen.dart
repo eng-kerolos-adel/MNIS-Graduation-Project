@@ -19,6 +19,7 @@ import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/providers.dart';
 import '../../../../core/utils/shared_widgets.dart';
 import '../../../../core/widgets/async_view.dart';
+import '../../../../core/widgets/liquid_glass.dart';
 import '../../../../core/widgets/responsive_center.dart';
 
 class EmergencyQrScreen extends ConsumerStatefulWidget {
@@ -87,90 +88,116 @@ class _EmergencyQrScreenState extends ConsumerState<EmergencyQrScreen>
     final updatedAtAsync = ref.watch(emergencyCardUpdatedAtProvider);
     final isSignedIn = ref.watch(sessionControllerProvider).value != null;
 
-    return Scaffold(
-      backgroundColor: cs.surface,
-      body: Directionality(
-        textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
-        child: Column(
-          children: [
-            SafeArea(
-              bottom: false,
-              child: Container(
-                height: 56,
-                color: cs.surface.withOpacity(0.95),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Row(
-                  children: [
-                    if (widget.fromLogin)
-                      IconButton(
-                        icon: Icon(
-                          isAr ? Icons.arrow_forward_rounded : Icons.arrow_back_rounded,
-                          color: cs.onSurface,
+    final bodyContent = Directionality(
+      textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
+      child: Column(
+        children: [
+          Stack(
+            children: [
+              const Positioned.fill(child: LiquidGlassAppBarBackground()),
+              SafeArea(
+                bottom: false,
+                child: Container(
+                  height: 56,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Row(
+                    children: [
+                      if (widget.fromLogin)
+                        IconButton(
+                          icon: Icon(
+                            isAr
+                                ? Icons.arrow_forward_rounded
+                                : Icons.arrow_back_rounded,
+                            color: cs.onSurface,
+                          ),
+                          onPressed: () => context.go(AppRoutes.login),
                         ),
-                        onPressed: () => context.go(AppRoutes.login),
-                      ),
-                    const MnisShieldLogo(size: 28),
-                    const SizedBox(width: 8),
-                    Text(l.emergencyQrTitle,
-                        style: AppTypography.headlineSm.copyWith(color: cs.onSurface)),
-                    const Spacer(),
-                  ],
-                ),
-              ),
-            ),
-            _EmergencyBanner(l: l, cs: cs, isAr: isAr),
-            Expanded(
-              child: SingleChildScrollView(
-                controller: widget.fromLogin
-                    ? null
-                    : AppRoutes.tabScrollController(4),
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: BouncingScrollPhysics(),
-                ),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                child: ResponsiveCenter(
-                  child: AsyncValueView<EmergencyCard?>(
-                    value: cardAsync,
-                    isAr: isAr,
-                    onRetry: () => ref.invalidate(emergencyCardProvider),
-                    builder: (context, card) {
-                      if (card == null) {
-                        return _NoCachedData(l: l, cs: cs, isAr: isAr);
-                      }
-                      final updatedAt = updatedAtAsync.value;
-                      return Column(
-                        children: [
-                          _QrHubCard(
-                            l: l, cs: cs, isAr: isAr, card: card, updatedAt: updatedAt,
-                            pulse: _pulse, glow: _glow,
-                          ),
-                          const SizedBox(height: 14),
-                          _VitalsGrid(l: l, cs: cs, isAr: isAr, card: card),
-                          const SizedBox(height: 14),
-                          if (!widget.fromLogin && isSignedIn) ...[
-                            _OrganDonorToggleCard(cs: cs, isAr: isAr, card: card),
-                            const SizedBox(height: 14),
-                          ],
-                          _AllergyStrip(cs: cs, isAr: isAr, card: card, locale: locale),
-                          const SizedBox(height: 14),
-                          const _EmergencyContacts(),
-                          const SizedBox(height: 14),
-                          _ActionButtons(
-                            l: l, cs: cs, isAr: isAr, card: card,
-                            refreshing: _refreshing, onRegenerate: () => _regenerate(isAr),
-                          ),
-                          const SizedBox(height: 24),
-                        ],
-                      );
-                    },
+                      const MnisShieldLogo(size: 28),
+                      const SizedBox(width: 8),
+                      Text(l.emergencyQrTitle,
+                          style: AppTypography.headlineSm
+                              .copyWith(color: cs.onSurface)),
+                      const Spacer(),
+                    ],
                   ),
                 ),
               ),
+            ],
+          ),
+          _EmergencyBanner(l: l, cs: cs, isAr: isAr),
+          Expanded(
+            child: SingleChildScrollView(
+              controller: widget.fromLogin
+                  ? null
+                  : AppRoutes.tabScrollController(4),
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: ResponsiveCenter(
+                child: AsyncValueView<EmergencyCard?>(
+                  value: cardAsync,
+                  isAr: isAr,
+                  onRetry: () => ref.invalidate(emergencyCardProvider),
+                  builder: (context, card) {
+                    if (card == null) {
+                      return _NoCachedData(l: l, cs: cs, isAr: isAr);
+                    }
+                    final updatedAt = updatedAtAsync.value;
+                    return Column(
+                      children: [
+                        _QrHubCard(
+                          l: l,
+                          cs: cs,
+                          isAr: isAr,
+                          card: card,
+                          updatedAt: updatedAt,
+                          pulse: _pulse,
+                          glow: _glow,
+                        ),
+                        const SizedBox(height: 14),
+                        _VitalsGrid(l: l, cs: cs, isAr: isAr, card: card),
+                        const SizedBox(height: 14),
+                        if (!widget.fromLogin && isSignedIn) ...[
+                          _OrganDonorToggleCard(
+                              cs: cs, isAr: isAr, card: card),
+                          const SizedBox(height: 14),
+                        ],
+                        _AllergyStrip(
+                            cs: cs, isAr: isAr, card: card, locale: locale),
+                        const SizedBox(height: 14),
+                        const _EmergencyContacts(),
+                        const SizedBox(height: 14),
+                        _ActionButtons(
+                          l: l,
+                          cs: cs,
+                          isAr: isAr,
+                          card: card,
+                          refreshing: _refreshing,
+                          onRegenerate: () => _regenerate(isAr),
+                        ),
+                        SizedBox(
+                          height: widget.fromLogin
+                              ? 24
+                              : LiquidGlassMetrics.navBarClearance(context),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
+    );
+
+    return Scaffold(
+      backgroundColor: widget.fromLogin ? cs.surface : Colors.transparent,
+      body: widget.fromLogin
+          ? LiquidGlassAmbientBackdrop(child: bodyContent)
+          : bodyContent,
     );
   }
 }
@@ -193,12 +220,11 @@ class _NoCachedData extends StatelessWidget {
               style: AppTypography.bodyMd.copyWith(color: cs.onSurfaceVariant),
               textAlign: TextAlign.center),
           const SizedBox(height: 20),
-          ElevatedButton.icon(
+          LiquidGlassButton(
+            label: l.callEmergency,
+            icon: Icons.call_rounded,
+            variant: LiquidGlassButtonVariant.destructive,
             onPressed: () => launchUrl(Uri.parse('tel:137')),
-            icon: Icon(Icons.call_rounded, color: cs.onError),
-            label: Text(l.callEmergency,
-                style: AppTypography.headlineSm.copyWith(color: cs.onError)),
-            style: ElevatedButton.styleFrom(backgroundColor: cs.error),
           ),
         ],
       ),
@@ -325,13 +351,10 @@ class _QrHubCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final qrData = _emergencyPayload(card, updatedAt);
-    return Container(
+    return LiquidGlassCard(
+      borderRadius: 22,
+      elevated: true,
       padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [BoxShadow(color: AppColors.primary.withOpacity(0.08), blurRadius: 16)],
-      ),
       child: Column(
         children: [
           Row(
@@ -471,9 +494,11 @@ class _VitalsGrid extends StatelessWidget {
       mainAxisSpacing: 10,
       childAspectRatio: 1.6,
       children: vitals
-          .map((v) => Container(
+          .map((v) => LiquidGlassCard(
+                borderRadius: 16,
+                tintColor: v.bg,
+                borderColor: v.color,
                 padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(color: v.bg, borderRadius: BorderRadius.circular(14)),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -597,11 +622,11 @@ class _EmergencyContacts extends ConsumerWidget {
     final phoneCtrl = TextEditingController();
     final added = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => LiquidGlassDialog(
         title: Text(l.addContact),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(controller: nameCtrl, decoration: InputDecoration(labelText: l.contactNameLabel)),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           TextField(
             controller: phoneCtrl,
             keyboardType: TextInputType.phone,
@@ -611,7 +636,12 @@ class _EmergencyContacts extends ConsumerWidget {
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(l.cancel)),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(l.addContact)),
+          LiquidGlassButton(
+            label: l.addContact,
+            fullWidth: false,
+            height: 42,
+            onPressed: () => Navigator.pop(ctx, true),
+          ),
         ],
       ),
     );
@@ -628,13 +658,9 @@ class _EmergencyContacts extends ConsumerWidget {
     final cs = Theme.of(context).colorScheme;
     final contacts = ref.watch(emergencyContactsProvider);
 
-    return Container(
+    return LiquidGlassCard(
+      borderRadius: 18,
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cs.outlineVariant.withOpacity(0.5)),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -725,19 +751,18 @@ class _ActionButtons extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        ElevatedButton.icon(
+        LiquidGlassButton(
+          label: l.callEmergency,
+          icon: Icons.call_rounded,
+          variant: LiquidGlassButtonVariant.destructive,
           onPressed: () => launchUrl(Uri.parse('tel:137')),
-          icon: Icon(Icons.call_rounded, color: cs.onError),
-          label: Text(l.callEmergency,
-              style: AppTypography.headlineSm.copyWith(color: cs.onError)),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: cs.error,
-            minimumSize: const Size(double.infinity, 52),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          ),
         ),
         const SizedBox(height: 10),
-        OutlinedButton.icon(
+        LiquidGlassButton(
+          label: l.shareEmergencyQr,
+          icon: Icons.share_rounded,
+          variant: LiquidGlassButtonVariant.secondary,
+          height: 48,
           onPressed: () {
             final name = card.fullName.pick(Locale(isAr ? 'ar' : 'en'));
             final allergies = card.allergies.map((a) => a.pick(Locale(isAr ? 'ar' : 'en'))).join(', ');
@@ -748,13 +773,6 @@ class _ActionButtons extends StatelessWidget {
               subject: 'MNIS Emergency',
             );
           },
-          icon: Icon(Icons.share_rounded, color: cs.secondary),
-          label: Text(l.shareEmergencyQr, style: AppTypography.labelLg.copyWith(color: cs.secondary)),
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(double.infinity, 48),
-            side: BorderSide(color: cs.secondary),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          ),
         ),
         const SizedBox(height: 10),
         TextButton.icon(
@@ -822,13 +840,9 @@ class _OrganDonorToggleCardState extends ConsumerState<_OrganDonorToggleCard> {
   Widget build(BuildContext context) {
     final cs = widget.cs;
     final isAr = widget.isAr;
-    return Container(
+    return LiquidGlassCard(
+      borderRadius: 16,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: cs.outlineVariant.withOpacity(0.5)),
-      ),
       child: Row(
         children: [
           Switch.adaptive(

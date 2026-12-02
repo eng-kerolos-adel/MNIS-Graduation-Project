@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/router/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/shared_widgets.dart';
+import '../../../../core/widgets/liquid_glass.dart';
 import '../../../../core/providers/session_provider.dart';
 import '../../../../core/storage/secure_session_store.dart';
 
@@ -33,11 +34,11 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 
     _scaleCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 700),
+      duration: const Duration(milliseconds: 420),
     );
     _fadeCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 500),
+      duration: const Duration(milliseconds: 280),
     );
 
     _scale = Tween<double>(begin: 0.6, end: 1.0).animate(
@@ -55,7 +56,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     // network never makes the splash screen feel stuck.
     final completer = Completer<void>();
     _delayCompleter = completer;
-    _splashTimer = Timer(const Duration(milliseconds: 2200), () {
+    _splashTimer = Timer(const Duration(milliseconds: 650), () {
       if (!completer.isCompleted) completer.complete();
     });
     final sessionFuture = ref.read(sessionControllerProvider.future);
@@ -148,17 +149,14 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                 // Logo
                 ScaleTransition(
                   scale: _scale,
-                  child: Container(
-                    width: 100,
-                    height: 100,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(
-                          color: Colors.white.withOpacity(0.3), width: 1.5),
-                    ),
-                    padding: const EdgeInsets.all(16),
-                    child: const MnisShieldLogo(size: 68),
+                  child: const LiquidGlassSurface(
+                    borderRadius: 28,
+                    blurSigma: 18.0,
+                    tintColor: Colors.white,
+                    lightOpacity: 0.14,
+                    darkOpacity: 0.18,
+                    padding: EdgeInsets.all(16),
+                    child: MnisShieldLogo(size: 68),
                   ),
                 ),
                 const SizedBox(height: 28),

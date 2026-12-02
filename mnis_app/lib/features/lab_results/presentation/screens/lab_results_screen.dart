@@ -12,6 +12,7 @@ import '../../../../core/utils/providers.dart';
 import '../../../../core/utils/shared_widgets.dart';
 import '../../../../core/widgets/account_sheet.dart';
 import '../../../../core/widgets/async_view.dart';
+import '../../../../core/widgets/liquid_glass.dart';
 import '../../../../core/widgets/patient_avatar.dart';
 import '../../../../core/widgets/responsive_center.dart';
 
@@ -37,7 +38,7 @@ class _LabResultsScreenState extends ConsumerState<LabResultsScreen> {
     final profileAsync = ref.watch(profileProvider);
 
     return Scaffold(
-      backgroundColor: cs.surface,
+      backgroundColor: Colors.transparent,
       body: Directionality(
         textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
         child: RefreshIndicator(
@@ -53,8 +54,11 @@ class _LabResultsScreenState extends ConsumerState<LabResultsScreen> {
             slivers: [
               SliverAppBar(
                 pinned: true,
-                backgroundColor: cs.surface.withOpacity(0.9),
+                backgroundColor: Colors.transparent,
                 surfaceTintColor: Colors.transparent,
+                elevation: 0,
+                scrolledUnderElevation: 0,
+                flexibleSpace: const LiquidGlassAppBarBackground(),
                 title: Row(
                   children: [
                     const MnisShieldLogo(size: 28),
@@ -203,7 +207,9 @@ class _LabResultsScreenState extends ConsumerState<LabResultsScreen> {
                               );
                             },
                           ),
-                          const SizedBox(height: 24),
+                          SizedBox(
+                              height:
+                                  LiquidGlassMetrics.navBarClearance(context)),
                         ],
                       ),
                     ),
@@ -229,27 +235,11 @@ class _FilterChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return LiquidGlassChip(
+      label: label,
+      selected: selected,
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected ? cs.primary : cs.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (dotColor != null) ...[
-            Container(
-                width: 8, height: 8,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: selected ? cs.onPrimary : dotColor)),
-            const SizedBox(width: 4),
-          ],
-          Text(label,
-              style: AppTypography.labelMd
-                  .copyWith(color: selected ? cs.onPrimary : cs.onSurfaceVariant)),
-        ]),
-      ),
+      accentColor: dotColor,
     );
   }
 }
@@ -327,14 +317,9 @@ class _LabPanelCardState extends State<_LabPanelCard> {
     final df = DateFormat.yMMMd(isAr ? 'ar' : 'en');
     final stMeta = _sampleStatusMeta(p, isAr, cs);
 
-    return Container(
+    return LiquidGlassCard(
+      borderRadius: 18,
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cs.outlineVariant.withOpacity(0.45)),
-        boxShadow: [BoxShadow(color: AppColors.primary.withOpacity(0.05), blurRadius: 10)],
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -537,18 +522,22 @@ class _LabPanelCardState extends State<_LabPanelCard> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: cs.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
+      backgroundColor: Colors.transparent,
       builder: (ctx) => Directionality(
         textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
-        child: DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.62,
-          maxChildSize: 0.88,
-          minChildSize: 0.4,
-          builder: (_, ctrl) => ListView(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+          child: LiquidGlassSurface(
+            borderRadius: 28,
+            blurSigma: 24.0,
+            lightOpacity: 0.46,
+            darkOpacity: 0.50,
+            child: DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.62,
+              maxChildSize: 0.88,
+              minChildSize: 0.4,
+              builder: (_, ctrl) => ListView(
             controller: ctrl,
             padding: const EdgeInsets.all(20),
             children: [
@@ -643,6 +632,8 @@ class _LabPanelCardState extends State<_LabPanelCard> {
               ],
             ],
           ),
+        ),
+        ),
         ),
       ),
     );

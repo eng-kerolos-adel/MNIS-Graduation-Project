@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 /// A patient photo supporting live webcam JPEG/PNG data-URIs as well as HTTPS URLs,
@@ -17,11 +16,25 @@ class PatientAvatar extends StatelessWidget {
     this.borderRadius = const BorderRadius.all(Radius.circular(12)),
   });
 
-  Uint8List? _tryDecodeDataUri(String raw) {
+  static final Map<String, Uint8List> _dataUriCache = <String, Uint8List>{};
+  static const int _maxCacheEntries = 24;
+
+  static Uint8List? _tryDecodeDataUri(String raw) {
+    final cached = _dataUriCache.remove(raw);
+    if (cached != null) {
+      // Re-insert to maintain LRU order.
+      _dataUriCache[raw] = cached;
+      return cached;
+    }
     final comma = raw.indexOf(',');
     if (comma < 0 || comma + 1 >= raw.length) return null;
     try {
-      return base64Decode(raw.substring(comma + 1).trim());
+      final decoded = base64Decode(raw.substring(comma + 1).trim());
+      if (_dataUriCache.length >= _maxCacheEntries) {
+        _dataUriCache.remove(_dataUriCache.keys.first);
+      }
+      _dataUriCache[raw] = decoded;
+      return decoded;
     } catch (_) {
       return null;
     }
@@ -39,6 +52,7 @@ class PatientAvatar extends StatelessWidget {
     if (url == null || url!.isEmpty) {
       return ClipRRect(borderRadius: borderRadius, child: placeholder);
     }
+    final cachePx = (size * 2).round().clamp(1, 512);
     if (url!.startsWith('data:image/')) {
       final bytes = _tryDecodeDataUri(url!);
       if (bytes == null) {
@@ -50,6 +64,8 @@ class PatientAvatar extends StatelessWidget {
           bytes,
           width: size,
           height: size,
+          cacheWidth: cachePx,
+          cacheHeight: cachePx,
           fit: BoxFit.cover,
           errorBuilder: (_, __, ___) => placeholder,
         ),
@@ -57,13 +73,16 @@ class PatientAvatar extends StatelessWidget {
     }
     return ClipRRect(
       borderRadius: borderRadius,
-      child: CachedNetworkImage(
-        imageUrl: url!,
+      child: Image.network(
+        url!,
         width: size,
         height: size,
+        cacheWidth: cachePx,
+        cacheHeight: cachePx,
         fit: BoxFit.cover,
-        placeholder: (_, __) => placeholder,
-        errorWidget: (_, __, ___) => placeholder,
+        loadingBuilder: (_, child, progress) =>
+            progress == null ? child : placeholder,
+        errorBuilder: (_, __, ___) => placeholder,
       ),
     );
   }

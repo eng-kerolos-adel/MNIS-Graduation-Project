@@ -21,6 +21,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/biometric_enrollment.dart';
 import '../../../../core/utils/providers.dart';
+import '../../../../core/widgets/liquid_glass.dart';
 import '../widgets/in_app_sms_bridge.dart';
 
 class PhoneVerificationScreen extends ConsumerStatefulWidget {
@@ -346,7 +347,7 @@ class _PhoneVerificationScreenState
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => LiquidGlassDialog(
         icon: const Icon(
           Icons.verified_user_rounded,
           color: AppColors.secondary,
@@ -354,16 +355,20 @@ class _PhoneVerificationScreenState
         ),
         title: Text(
           _isAr ? 'تم تأكيد رقم هاتفك بنجاح' : 'Mobile Number Verified',
+          textAlign: TextAlign.center,
         ),
         content: Text(
           _isAr
               ? 'تم التحقق من رقم هاتفك المسجّل لدى الاستقبال عبر رسالة SMS وتفعيل حسابك بالكامل في منظومة MNIS.'
               : 'Your reception-registered mobile number has been verified via SMS and your MNIS account is now fully active.',
+          textAlign: TextAlign.center,
         ),
         actions: [
-          FilledButton(
+          LiquidGlassButton(
+            label: _isAr ? 'متابعة' : 'Continue',
+            fullWidth: false,
+            height: 44,
             onPressed: () => Navigator.pop(ctx),
-            child: Text(_isAr ? 'متابعة' : 'Continue'),
           ),
         ],
       ),
@@ -514,8 +519,10 @@ class _PhoneVerificationScreenState
             isAr ? 'تأكيد رقم الهاتف' : 'Verify Mobile Number',
             style: AppTypography.headlineMd.copyWith(color: cs.onSurface),
           ),
-          backgroundColor: cs.surface,
+          backgroundColor: Colors.transparent,
           elevation: 0,
+          scrolledUnderElevation: 0,
+          flexibleSpace: const LiquidGlassAppBarBackground(),
           iconTheme: IconThemeData(color: cs.onSurface),
           actions: [
             if (!_verified)
@@ -529,7 +536,8 @@ class _PhoneVerificationScreenState
               ),
           ],
         ),
-        body: Directionality(
+        body: LiquidGlassAmbientBackdrop(
+          child: Directionality(
           textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
           child: Stack(
             fit: StackFit.expand,
@@ -593,21 +601,13 @@ class _PhoneVerificationScreenState
                                     ),
                                     const SizedBox(height: 14),
                                   ],
-                                  Container(
+                                  LiquidGlassCard(
+                                    borderRadius: 26,
+                                    elevated: true,
+                                    borderColor: _verified
+                                        ? AppColors.secondary
+                                        : cs.primary,
                                     padding: const EdgeInsets.all(20),
-                                    decoration: BoxDecoration(
-                                      color: _verified
-                                          ? AppColors.secondary.withOpacity(0.1)
-                                          : cs.primaryContainer
-                                              .withOpacity(0.25),
-                                      borderRadius: BorderRadius.circular(20),
-                                      border: Border.all(
-                                        color: _verified
-                                            ? AppColors.secondary
-                                                .withOpacity(0.35)
-                                            : cs.primary.withOpacity(0.2),
-                                      ),
-                                    ),
                                     child: Column(
                                       children: [
                                         Icon(
@@ -849,6 +849,7 @@ class _PhoneVerificationScreenState
               if (bridge != null) InAppSmsBridgeHost(controller: bridge),
             ],
           ),
+        ),
         ),
       ),
     );

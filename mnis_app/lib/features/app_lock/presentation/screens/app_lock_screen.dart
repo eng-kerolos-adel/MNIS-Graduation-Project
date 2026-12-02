@@ -12,6 +12,7 @@ import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/biometric_enrollment.dart';
 import '../../../../core/utils/providers.dart';
 import '../../../../core/utils/shared_widgets.dart';
+import '../../../../core/widgets/liquid_glass.dart';
 
 /// The single real implementation of biometric authentication in the app.
 /// Reached two ways:
@@ -145,72 +146,93 @@ class _AppLockScreenState extends ConsumerState<AppLockScreen> {
       canPop: false,
       child: Scaffold(
         backgroundColor: cs.surface,
-        body: SafeArea(
-          child: Directionality(
-            textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const MnisShieldLogo(size: 64),
-                    const SizedBox(height: 24),
-                    Text(l.appLockedTitle,
-                        style: AppTypography.headlineMd
-                            .copyWith(color: cs.onSurface),
-                        textAlign: TextAlign.center),
-                    const SizedBox(height: 8),
-                    Text(l.appLockedSubtitle,
-                        style: AppTypography.bodyMd
-                            .copyWith(color: cs.onSurfaceVariant),
-                        textAlign: TextAlign.center),
-                    const SizedBox(height: 32),
-                    GestureDetector(
-                      onTap: _checking ? null : _attempt,
-                      child: Container(
-                        width: 96,
-                        height: 96,
-                        decoration: BoxDecoration(
-                          color: _failed
-                              ? cs.errorContainer
-                              : cs.secondaryContainer,
-                          shape: BoxShape.circle,
-                        ),
-                        child: _checking
-                            ? Padding(
-                                padding: const EdgeInsets.all(28),
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2.5, color: cs.secondary),
-                              )
-                            : Icon(
-                                _failed
-                                    ? Icons.lock_outline_rounded
-                                    : (_bioCaps.hasFace && !_bioCaps.hasFingerprint
-                                        ? Icons.face_rounded
-                                        : Icons.fingerprint_rounded),
-                                size: 48,
-                                color: _failed ? cs.error : cs.secondary,
+        body: LiquidGlassAmbientBackdrop(
+          child: SafeArea(
+            child: Directionality(
+              textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 380),
+                    child: LiquidGlassSurface(
+                      borderRadius: 28,
+                      blurSigma: 22.0,
+                      lightOpacity: 0.36,
+                      darkOpacity: 0.38,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 24, vertical: 32),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const MnisShieldLogo(size: 64),
+                          const SizedBox(height: 24),
+                          Text(l.appLockedTitle,
+                              style: AppTypography.headlineMd
+                                  .copyWith(color: cs.onSurface),
+                              textAlign: TextAlign.center),
+                          const SizedBox(height: 8),
+                          Text(l.appLockedSubtitle,
+                              style: AppTypography.bodyMd
+                                  .copyWith(color: cs.onSurfaceVariant),
+                              textAlign: TextAlign.center),
+                          const SizedBox(height: 32),
+                          GestureDetector(
+                            onTap: _checking ? null : _attempt,
+                            child: LiquidGlassSurface(
+                              borderRadius: 48,
+                              blurSigma: 18.0,
+                              tintColor: _failed
+                                  ? cs.errorContainer
+                                  : cs.secondaryContainer,
+                              lightOpacity: 0.30,
+                              darkOpacity: 0.34,
+                              padding: EdgeInsets.zero,
+                              child: SizedBox(
+                                width: 96,
+                                height: 96,
+                                child: _checking
+                                    ? Padding(
+                                        padding: const EdgeInsets.all(28),
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2.5,
+                                            color: cs.secondary),
+                                      )
+                                    : Icon(
+                                        _failed
+                                            ? Icons.lock_outline_rounded
+                                            : (_bioCaps.hasFace &&
+                                                    !_bioCaps.hasFingerprint
+                                                ? Icons.face_rounded
+                                                : Icons.fingerprint_rounded),
+                                        size: 48,
+                                        color:
+                                            _failed ? cs.error : cs.secondary,
+                                      ),
                               ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            _failed
+                                ? l.biometricFailed
+                                : '${l.tapToUnlock} (${_bioCaps.label(ref.watch(localeProvider).languageCode == "ar")})',
+                            style: AppTypography.labelLg.copyWith(
+                                color:
+                                    _failed ? cs.error : cs.onSurfaceVariant),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 32),
+                          TextButton(
+                            onPressed: _usePasswordInstead,
+                            child: Text(l.usePasswordInstead,
+                                style: AppTypography.labelLg
+                                    .copyWith(color: cs.secondary)),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    Text(
-                      _failed
-                          ? l.biometricFailed
-                          : '${l.tapToUnlock} (${_bioCaps.label(ref.watch(localeProvider).languageCode == "ar")})',
-                      style: AppTypography.labelLg.copyWith(
-                          color: _failed ? cs.error : cs.onSurfaceVariant),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 32),
-                    TextButton(
-                      onPressed: _usePasswordInstead,
-                      child: Text(l.usePasswordInstead,
-                          style: AppTypography.labelLg
-                              .copyWith(color: cs.secondary)),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),

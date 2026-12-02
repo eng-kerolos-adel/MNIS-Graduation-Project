@@ -13,6 +13,7 @@ import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/error_messages.dart';
 import '../../../../core/utils/providers.dart';
 import '../../../../core/utils/shared_widgets.dart';
+import '../../../../core/widgets/liquid_glass.dart';
 import '../../../../core/widgets/responsive_center.dart';
 
 class ShareRecordScreen extends ConsumerStatefulWidget {
@@ -75,25 +76,35 @@ class _ShareRecordScreenState extends ConsumerState<ShareRecordScreen> {
       backgroundColor: cs.surface,
       appBar: AppBar(
         centerTitle: true,
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        flexibleSpace: const LiquidGlassAppBarBackground(),
         title: Text(l.shareRecordTitle),
         leading: IconButton(
           icon: Icon(isAr ? Icons.arrow_forward_rounded : Icons.arrow_back_rounded),
           onPressed: () => context.pop(),
         ),
       ),
-      body: Directionality(
+      body: LiquidGlassAmbientBackdrop(
+        child: Directionality(
         textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
             child: ResponsiveCenter(
               maxWidth: 480,
-              child: Column(
+              child: LiquidGlassCard(
+                borderRadius: 26,
+                elevated: true,
+                padding: const EdgeInsets.all(22),
+                child: Column(
               children: [
-                Container(
-                  width: 72, height: 72,
-                  decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(20)),
-                  child: Icon(Icons.qr_code_rounded, size: 34, color: cs.onSecondaryContainer),
+                LiquidGlassPill(
+                  borderRadius: 20,
+                  accentColor: cs.secondary,
+                  padding: const EdgeInsets.all(18),
+                  child: Icon(Icons.qr_code_rounded, size: 34, color: cs.secondary),
                 ),
                 const SizedBox(height: 16),
                 Text(l.shareRecordBody,
@@ -105,44 +116,37 @@ class _ShareRecordScreenState extends ConsumerState<ShareRecordScreen> {
                       padding: const EdgeInsets.only(bottom: 14),
                       child: Text(l.codeExpired, style: AppTypography.bodyMd.copyWith(color: cs.error)),
                     ),
-                  ElevatedButton.icon(
+                  LiquidGlassButton(
+                    label: _code == null ? l.generateCode : l.generateNewCode,
+                    icon: Icons.qr_code_2_rounded,
+                    loading: _busy,
                     onPressed: _busy ? null : _generate,
-                    icon: _busy
-                        ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: cs.onPrimary))
-                        : const Icon(Icons.qr_code_2_rounded),
-                    label: Text(_code == null ? l.generateCode : l.generateNewCode),
-                    style: ElevatedButton.styleFrom(minimumSize: const Size(double.infinity, 52)),
                   ),
                 ] else ...[
-                  Container(
+                  LiquidGlassCard(
+                    borderRadius: 20,
+                    elevated: true,
                     padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      color: cs.surfaceContainerLowest,
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: [BoxShadow(color: AppColors.primary.withOpacity(0.08), blurRadius: 16)],
-                    ),
                     child: Column(
                       children: [
                         QrImageView(data: _code!.code, size: 160, backgroundColor: Colors.white),
                         const SizedBox(height: 16),
-                        GestureDetector(
+                        LiquidGlassCard(
                           onTap: () {
                             Clipboard.setData(ClipboardData(text: _code!.code));
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(content: Text(isAr ? 'تم نسخ الكود' : 'Code copied')),
                             );
                           },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                            decoration: BoxDecoration(color: cs.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
-                            child: Row(mainAxisSize: MainAxisSize.min, children: [
-                              Icon(Icons.copy_rounded, size: 16, color: cs.onSurfaceVariant),
-                              const SizedBox(width: 8),
-                              Text(_code!.code,
-                                  style: AppTypography.mono.copyWith(
-                                      color: cs.primary, fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: 4)),
-                            ]),
-                          ),
+                          borderRadius: 14,
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Icon(Icons.copy_rounded, size: 16, color: cs.onSurfaceVariant),
+                            const SizedBox(width: 8),
+                            Text(_code!.code,
+                                style: AppTypography.mono.copyWith(
+                                    color: cs.primary, fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: 4)),
+                          ]),
                         ),
                         const SizedBox(height: 12),
                         Text(l.shareCodeHint,
@@ -167,7 +171,9 @@ class _ShareRecordScreenState extends ConsumerState<ShareRecordScreen> {
               ],
             ),
             ),
+            ),
           ),
+        ),
         ),
       ),
     );

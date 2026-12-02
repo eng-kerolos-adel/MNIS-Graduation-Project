@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/session_provider.dart';
 import '../storage/secure_session_store.dart';
+import '../widgets/liquid_glass.dart';
 
 class BiometricCapabilities {
   final bool available;
@@ -124,29 +125,34 @@ Future<void> promptBiometricEnrollmentIfEligible(
   final enable = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (ctx) => AlertDialog(
+    builder: (ctx) => LiquidGlassDialog(
       icon: Icon(
         caps.hasFace && !caps.hasFingerprint
             ? Icons.face_rounded
             : Icons.fingerprint_rounded,
         size: 36,
+        color: Theme.of(context).colorScheme.secondary,
       ),
       title: Text(
         isAr ? 'تفعيل الدخول بـ $bioLabel' : 'Enable $bioLabel Sign-In',
+        textAlign: TextAlign.center,
       ),
       content: Text(
         isAr
             ? 'الآن بعد تأكيد حسابك وهاتفك بنجاح، يمكنك تفعيل الدخول عبر ($bioLabel) لتسجيل الدخول لاحقاً بلمسة أو نظرة واحدة دون كتابة الرقم القومي وكلمة المرور.'
             : 'Now that your account and phone are verified, enable $bioLabel sign-in to access MNIS next time without typing your National ID and password.',
+        textAlign: TextAlign.center,
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx, false),
           child: Text(l.notNow),
         ),
-        FilledButton(
+        LiquidGlassButton(
+          label: l.enable,
+          fullWidth: false,
+          height: 42,
           onPressed: () => Navigator.pop(ctx, true),
-          child: Text(l.enable),
         ),
       ],
     ),

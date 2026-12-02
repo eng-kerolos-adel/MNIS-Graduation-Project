@@ -16,6 +16,7 @@ import '../../../../core/utils/providers.dart';
 import '../../../../core/utils/shared_widgets.dart';
 import '../../../../core/widgets/account_sheet.dart';
 import '../../../../core/widgets/async_view.dart';
+import '../../../../core/widgets/liquid_glass.dart';
 import '../../../../core/widgets/patient_avatar.dart';
 import '../../../../core/widgets/responsive_center.dart';
 
@@ -35,7 +36,7 @@ class HomeScreen extends ConsumerWidget {
     final profileAsync = ref.watch(profileProvider);
 
     return Scaffold(
-      backgroundColor: cs.surface,
+      backgroundColor: Colors.transparent,
       body: Directionality(
         textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
         child: RefreshIndicator(
@@ -55,11 +56,11 @@ class HomeScreen extends ConsumerWidget {
               SliverAppBar(
                 pinned: true,
                 floating: false,
-                backgroundColor: cs.surface.withOpacity(0.9),
+                backgroundColor: Colors.transparent,
                 surfaceTintColor: Colors.transparent,
                 elevation: 0,
-                scrolledUnderElevation: 1,
-                shadowColor: AppColors.primary.withOpacity(0.08),
+                scrolledUnderElevation: 0,
+                flexibleSpace: const LiquidGlassAppBarBackground(),
                 title: Row(
                   children: [
                     const MnisShieldLogo(size: 32),
@@ -78,54 +79,66 @@ class HomeScreen extends ConsumerWidget {
                   ],
                 ),
                 actions: [
-                  Consumer(builder: (context, ref, _) {
-                    final unread = ref.watch(notificationsProvider).value
-                            ?.where((n) => n.readAt == null)
-                            .length ??
-                        0;
-                    return IconButton(
-                      icon: Badge(
-                        isLabelVisible: unread > 0,
-                        label: Text('$unread'),
-                        child: Icon(Icons.notifications_outlined,
-                            color: cs.onSurfaceVariant),
-                      ),
-                      onPressed: () =>
-                          AppRoutes.navigate(context, AppRoutes.notifications),
-                    );
-                  }),
-                  IconButton(
-                    icon: Icon(
-                      isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-                      color: cs.onSurfaceVariant,
+                  Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Consumer(builder: (context, ref, _) {
+                          final unread = ref
+                                  .watch(notificationsProvider)
+                                  .value
+                                  ?.where((n) => n.readAt == null)
+                                  .length ??
+                              0;
+                          return IconButton(
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints.tightFor(
+                                width: 32, height: 32),
+                            icon: Badge(
+                              isLabelVisible: unread > 0,
+                              label: Text('$unread'),
+                              child: Icon(Icons.notifications_outlined,
+                                  size: 20, color: cs.onSurfaceVariant),
+                            ),
+                            onPressed: () => AppRoutes.navigate(
+                                context, AppRoutes.notifications),
+                          );
+                        }),
+                        IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(
+                              width: 32, height: 32),
+                          icon: Icon(
+                            isDark
+                                ? Icons.light_mode_rounded
+                                : Icons.dark_mode_rounded,
+                            size: 20,
+                            color: cs.onSurfaceVariant,
+                          ),
+                          onPressed: () {
+                            ref.read(themeModeProvider.notifier).state =
+                                isDark ? ThemeMode.light : ThemeMode.dark;
+                          },
+                        ),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () {
+                            ref.read(localeProvider.notifier).state =
+                                isAr ? const Locale('en') : const Locale('ar');
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 5),
+                            child: Text(isAr ? 'EN' : 'ع',
+                                style: AppTypography.labelMd
+                                    .copyWith(color: cs.primary)),
+                          ),
+                        ),
+                      ],
                     ),
-                    onPressed: () {
-                      ref.read(themeModeProvider.notifier).state =
-                          isDark ? ThemeMode.light : ThemeMode.dark;
-                    },
-                  ),
-                  GestureDetector(
-                    onTap: () {
-                      ref.read(localeProvider.notifier).state =
-                          isAr ? const Locale('en') : const Locale('ar');
-                    },
-                    child: Container(
-                      margin: const EdgeInsets.only(left: 4, right: 8),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: cs.surfaceContainerHigh,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(isAr ? 'EN' : 'ع',
-                          style: AppTypography.labelMd
-                              .copyWith(color: cs.primary)),
-                    ),
-                  ),
                   GestureDetector(
                     onTap: () => showAccountSheet(context, ref),
                     child: Container(
-                      margin: const EdgeInsets.only(left: 12, right: 4),
+                      margin: const EdgeInsets.only(left: 12, right: 8),
                       child: PatientAvatar(
                         url: profileAsync.value?.photoUrl,
                         size: 32,
@@ -214,7 +227,9 @@ class HomeScreen extends ConsumerWidget {
                               );
                             }),
                           ),
-                          const SizedBox(height: 24),
+                          SizedBox(
+                              height:
+                                  LiquidGlassMetrics.navBarClearance(context)),
                         ],
                       ),
                     ),
@@ -244,52 +259,44 @@ class _PhoneVerificationBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.secondary.withOpacity(0.1),
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.secondary.withOpacity(0.35)),
-          ),
-          child: Row(
-            children: [
-              const Icon(Icons.sms_rounded, color: AppColors.secondary),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isAr
-                          ? 'تأكيد هويتك بكود SMS'
-                          : 'Confirm Identity via SMS Code',
-                      style: AppTypography.bodySm.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: cs.onSurface,
-                      ),
-                    ),
-                    Text(
-                      isAr
-                          ? 'اضغط لاستلام كود تأكيد على رقمك المسجل لدى الاستقبال ($phoneMasked)'
-                          : 'Tap to receive an SMS code on your registered number ($phoneMasked)',
-                      style: AppTypography.labelSm
-                          .copyWith(color: cs.onSurfaceVariant),
-                    ),
-                  ],
+    return LiquidGlassCard(
+      onTap: onTap,
+      borderRadius: 16,
+      tintColor: AppColors.secondary.withValues(alpha: 0.12),
+      borderColor: AppColors.secondary,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(
+        children: [
+          const Icon(Icons.sms_rounded, color: AppColors.secondary),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isAr
+                      ? 'تأكيد هويتك بكود SMS'
+                      : 'Confirm Identity via SMS Code',
+                  style: AppTypography.bodySm.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: cs.onSurface,
+                  ),
                 ),
-              ),
-              Icon(
-                isAr ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
-                color: AppColors.secondary,
-              ),
-            ],
+                Text(
+                  isAr
+                      ? 'اضغط لاستلام كود تأكيد على رقمك المسجل لدى الاستقبال ($phoneMasked)'
+                      : 'Tap to receive an SMS code on your registered number ($phoneMasked)',
+                  style: AppTypography.labelSm
+                      .copyWith(color: cs.onSurfaceVariant),
+                ),
+              ],
+            ),
           ),
-        ),
+          Icon(
+            isAr ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+            color: AppColors.secondary,
+          ),
+        ],
       ),
     );
   }
@@ -562,47 +569,37 @@ class _StatTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: cs.surfaceContainerLowest,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: cs.outlineVariant.withOpacity(0.4)),
+    return LiquidGlassCard(
+      onTap: onTap,
+      borderRadius: 18,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: color.withOpacity(0.12),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, color: color, size: 18),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: color.withOpacity(0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(icon, color: color, size: 18),
-              ),
-              const SizedBox(height: 8),
-              Text(value,
-                  maxLines: 1,
-                  textAlign: TextAlign.center,
-                  overflow: TextOverflow.ellipsis,
-                  style: (small ? AppTypography.labelSm : AppTypography.headlineSm)
-                      .copyWith(color: cs.onSurface)),
-              const SizedBox(height: 2),
-              Text(label,
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.labelSm
-                      .copyWith(color: cs.onSurfaceVariant)),
-            ],
-          ),
-        ),
+          const SizedBox(height: 8),
+          Text(value,
+              maxLines: 1,
+              textAlign: TextAlign.center,
+              overflow: TextOverflow.ellipsis,
+              style: (small ? AppTypography.labelSm : AppTypography.headlineSm)
+                  .copyWith(color: cs.onSurface)),
+          const SizedBox(height: 2),
+          Text(label,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style:
+                  AppTypography.labelSm.copyWith(color: cs.onSurfaceVariant)),
+        ],
       ),
     );
   }
@@ -633,41 +630,31 @@ class _QuickAccessGrid extends StatelessWidget {
       childAspectRatio: 0.95,
       children: [
         for (final item in items)
-          Material(
-            color: cs.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(16),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(16),
-              onTap: () => AppRoutes.navigate(context, item.route),
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: cs.outlineVariant.withOpacity(0.4)),
+          LiquidGlassCard(
+            borderRadius: 18,
+            onTap: () => AppRoutes.navigate(context, item.route),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: item.color.withOpacity(0.12),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(item.icon, color: item.color, size: 22),
                 ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: item.color.withOpacity(0.12),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(item.icon, color: item.color, size: 22),
-                    ),
-                    const SizedBox(height: 8),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Text(item.label,
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.labelSm
-                              .copyWith(color: cs.onSurface)),
-                    ),
-                  ],
+                const SizedBox(height: 8),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(item.label,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.labelSm
+                          .copyWith(color: cs.onSurface)),
                 ),
-              ),
+              ],
             ),
           ),
       ],
@@ -695,12 +682,8 @@ class _RecentActivity extends StatelessWidget {
   Widget build(BuildContext context) {
     final df = DateFormat.MMMd(isAr ? 'ar' : 'en');
     final items = entries.take(3).toList();
-    return Container(
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: cs.outlineVariant.withOpacity(0.4)),
-      ),
+    return LiquidGlassCard(
+      borderRadius: 20,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -883,13 +866,12 @@ class _LiveQueueTicketCard extends StatelessWidget {
         ? Colors.green.withOpacity(0.12)
         : cs.secondaryContainer.withOpacity(0.35);
 
-    return Container(
+    return LiquidGlassCard(
+      borderRadius: 20,
+      elevated: true,
+      tintColor: bgColor,
+      borderColor: accentColor,
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: accentColor.withOpacity(0.45), width: 1.5),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
