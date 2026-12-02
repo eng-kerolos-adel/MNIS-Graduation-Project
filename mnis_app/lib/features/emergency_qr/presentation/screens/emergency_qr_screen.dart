@@ -443,7 +443,7 @@ class _VitalsGrid extends StatelessWidget {
     final vitals = [
       (
         label: l.bloodType, value: card.bloodType, icon: Icons.water_drop,
-        color: cs.error, bg: cs.errorContainer, fgColor: cs.onErrorContainer, mono: true,
+        color: cs.error, bg: cs.errorContainer, fgColor: cs.onErrorContainer, mono: false,
       ),
       (
         label: isAr ? 'العمر' : 'Age', value: '${card.age} ${isAr ? "سنة" : "y"}',
@@ -487,7 +487,7 @@ class _VitalsGrid extends StatelessWidget {
                           child: Text(
                             v.label,
                             overflow: TextOverflow.ellipsis,
-                            style: AppTypography.labelSm
+                            style: AppTypography.labelMd
                                 .copyWith(color: v.fgColor.withOpacity(0.75)),
                           ),
                         ),

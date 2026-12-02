@@ -399,6 +399,10 @@ class _UploadSheetState extends ConsumerState<_UploadSheet> {
     final canSubmit = (_picked != null || _capturedBytes != null) &&
         _labelCtrl.text.trim().isNotEmpty;
 
+        final shape = RoundedRectangleBorder(
+  borderRadius: BorderRadius.circular(10),
+);
+
     return SafeArea(
       child: Padding(
         padding:
@@ -427,7 +431,8 @@ class _UploadSheetState extends ConsumerState<_UploadSheet> {
               Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton.icon(
+                    child: FilledButton.tonalIcon(
+                      style: OutlinedButton.styleFrom(shape: shape),
                       onPressed: _pickFile,
                       icon: const Icon(Icons.attach_file_rounded, size: 18),
                       label: Text(
@@ -441,6 +446,7 @@ class _UploadSheetState extends ConsumerState<_UploadSheet> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: FilledButton.tonalIcon(
+                      style: OutlinedButton.styleFrom(shape: shape),
                       onPressed: _captureCamera,
                       icon: const Icon(Icons.camera_alt_rounded, size: 18),
                       label: Text(

@@ -52,26 +52,6 @@ class _MainShellState extends ConsumerState<MainShell> {
         ref.invalidate(medicationRemindersProvider);
         unawaited(_syncMedicationReminders());
       }
-      if (!mounted) return;
-      final isAr = ref.read(localeProvider).languageCode == 'ar';
-      final title = isAr
-          ? ((msg.data['titleAr'] as String?) ?? msg.notification?.title ?? 'إشعار جديد')
-          : ((msg.data['titleEn'] as String?) ?? msg.notification?.title ?? 'New Alert');
-      final body = isAr
-          ? ((msg.data['bodyAr'] as String?) ?? msg.notification?.body ?? '')
-          : ((msg.data['bodyEn'] as String?) ?? msg.notification?.body ?? '');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text(body.isNotEmpty ? '$title — $body' : title),
-          action: SnackBarAction(
-            label: isAr ? 'عرض' : 'View',
-            onPressed: () {
-              if (mounted) AppRoutes.navigate(context, AppRoutes.notifications);
-            },
-          ),
-        ),
-      );
     });
 
     _routeSub = FirebaseMessagingService.instance.onNavigateRoute.listen((route) {

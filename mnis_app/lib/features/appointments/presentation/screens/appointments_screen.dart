@@ -31,6 +31,27 @@ class AppointmentsScreen extends ConsumerStatefulWidget {
 class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
   AppointmentType? _filterType;
 
+  Widget _chip({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+    IconData? icon,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    final fg = selected ? AppColors.onPrimary : AppColors.onSurface;
+
+    return ChoiceChip(
+      avatar: icon == null ? null : Icon(icon, size: 16, color: fg),
+      label: Text(label),
+      labelStyle: TextStyle(color: fg),
+      selectedColor: AppColors.primary,
+      backgroundColor: AppColors.surfaceContainerHigh,
+      showCheckmark: false,
+      selected: selected,
+      onSelected: (_) => onTap(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -44,7 +65,8 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
         centerTitle: true,
         title: Text(l.appointmentsTitle),
         leading: IconButton(
-          icon: Icon(isAr ? Icons.arrow_forward_rounded : Icons.arrow_back_rounded),
+          icon: Icon(
+              isAr ? Icons.arrow_forward_rounded : Icons.arrow_back_rounded),
           onPressed: () => context.pop(),
         ),
       ),
@@ -58,7 +80,9 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
         child: RefreshIndicator(
           onRefresh: () async {
             ref.invalidate(appointmentsProvider);
-            await ref.read(appointmentsProvider.future).catchError((_) => <AppointmentModel>[]);
+            await ref
+                .read(appointmentsProvider.future)
+                .catchError((_) => <AppointmentModel>[]);
           },
           child: AsyncValueView<List<AppointmentModel>>(
             value: apptsAsync,
@@ -73,46 +97,50 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
                 child: Column(
                   children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                      child: Center(
-                        child: Wrap(
-                          alignment: WrapAlignment.center,
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            ChoiceChip(
-                              label: Text(isAr ? 'الكل (${list.length})' : 'All (${list.length})'),
-                              selected: _filterType == null,
-                              onSelected: (_) => setState(() => _filterType = null),
-                            ),
-                            ChoiceChip(
-                              avatar: const Icon(Icons.local_hospital_rounded, size: 16),
-                              label: Text(
-                                '${l.appointmentTypeClinic} (${list.where((a) => a.type == AppointmentType.clinic).length})',
-                              ),
-                              selected: _filterType == AppointmentType.clinic,
-                              onSelected: (_) => setState(() => _filterType = AppointmentType.clinic),
-                            ),
-                            ChoiceChip(
-                              avatar: const Icon(Icons.biotech_rounded, size: 16),
-                              label: Text(
-                                '${l.appointmentTypeLab} (${list.where((a) => a.type == AppointmentType.lab).length})',
-                              ),
-                              selected: _filterType == AppointmentType.lab,
-                              onSelected: (_) => setState(() => _filterType = AppointmentType.lab),
-                            ),
-                            ChoiceChip(
-                              avatar: const Icon(Icons.radar_rounded, size: 16),
-                              label: Text(
-                                '${l.appointmentTypeRadiology} (${list.where((a) => a.type == AppointmentType.radiology).length})',
-                              ),
-                              selected: _filterType == AppointmentType.radiology,
-                              onSelected: (_) => setState(() => _filterType = AppointmentType.radiology),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
+        padding: const EdgeInsets.only(top: 12, bottom: 4),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              _chip(
+                label: isAr
+                    ? 'الكل (${list.length})'
+                    : 'All (${list.length})',
+                selected: _filterType == null,
+                onTap: () => setState(() => _filterType = null),
+              ),
+              const SizedBox(width: 8),
+              _chip(
+                icon: Icons.local_hospital_rounded,
+                label:
+                    '${l.appointmentTypeClinic} (${list.where((a) => a.type == AppointmentType.clinic).length})',
+                selected: _filterType == AppointmentType.clinic,
+                onTap: () =>
+                    setState(() => _filterType = AppointmentType.clinic),
+              ),
+              const SizedBox(width: 8),
+              _chip(
+                icon: Icons.biotech_rounded,
+                label:
+                    '${l.appointmentTypeLab} (${list.where((a) => a.type == AppointmentType.lab).length})',
+                selected: _filterType == AppointmentType.lab,
+                onTap: () =>
+                    setState(() => _filterType = AppointmentType.lab),
+              ),
+              const SizedBox(width: 8),
+              _chip(
+                icon: Icons.radar_rounded,
+                label:
+                    '${l.appointmentTypeRadiology} (${list.where((a) => a.type == AppointmentType.radiology).length})',
+                selected: _filterType == AppointmentType.radiology,
+                onTap: () => setState(
+                    () => _filterType = AppointmentType.radiology),
+              ),
+            ],
+          ),
+        ),
+      ),
                     Expanded(
                       child: filtered.isEmpty
                           ? ListView(
@@ -130,9 +158,11 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
                               ],
                             )
                           : ListView.separated(
-                              padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+                              padding:
+                                  const EdgeInsets.fromLTRB(16, 12, 16, 100),
                               itemCount: filtered.length,
-                              separatorBuilder: (_, __) => const SizedBox(height: 10),
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 10),
                               itemBuilder: (context, i) => _AppointmentTile(
                                 l: l,
                                 cs: cs,
@@ -241,7 +271,9 @@ class _AppointmentTile extends ConsumerWidget {
       decoration: BoxDecoration(
         color: cs.surfaceContainerLowest,
         borderRadius: BorderRadius.circular(14),
-        boxShadow: [BoxShadow(color: AppColors.primary.withOpacity(0.05), blurRadius: 10)],
+        boxShadow: [
+          BoxShadow(color: AppColors.primary.withOpacity(0.05), blurRadius: 10)
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -250,7 +282,11 @@ class _AppointmentTile extends ConsumerWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Row(children: [
-                StatusBadge(label: s.label, backgroundColor: s.bg, textColor: s.fg, fontSize: 10),
+                StatusBadge(
+                    label: s.label,
+                    backgroundColor: s.bg,
+                    textColor: s.fg,
+                    fontSize: 10),
                 const SizedBox(width: 6),
                 StatusBadge(
                   label: _typeLabel(),
@@ -261,16 +297,24 @@ class _AppointmentTile extends ConsumerWidget {
                 const SizedBox(width: 4),
                 Icon(_typeIcon(), size: 14, color: cs.onSurfaceVariant),
               ]),
-              Text(df.format(date), style: AppTypography.labelMd.copyWith(color: cs.onSurfaceVariant)),
+              Text(df.format(date),
+                  style: AppTypography.labelMd
+                      .copyWith(color: cs.onSurfaceVariant)),
             ],
           ),
           const SizedBox(height: 8),
-          if ((appt.type == AppointmentType.lab || appt.type == AppointmentType.radiology) &&
+          if ((appt.type == AppointmentType.lab ||
+                  appt.type == AppointmentType.radiology) &&
               appt.testPanel != null)
-            Text(appt.testPanel!, style: AppTypography.headlineSm.copyWith(color: cs.primary), textAlign: TextAlign.right),
-          Text(appt.reason, style: AppTypography.bodyMd.copyWith(color: cs.onSurface), textAlign: TextAlign.right),
+            Text(appt.testPanel!,
+                style: AppTypography.headlineSm.copyWith(color: cs.primary),
+                textAlign: TextAlign.right),
+          Text(appt.reason,
+              style: AppTypography.bodyMd.copyWith(color: cs.onSurface),
+              textAlign: TextAlign.right),
           if (appt.doctorName != null &&
-              (appt.doctorName!.ar.isNotEmpty || appt.doctorName!.en.isNotEmpty)) ...[
+              (appt.doctorName!.ar.isNotEmpty ||
+                  appt.doctorName!.en.isNotEmpty)) ...[
             const SizedBox(height: 4),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
@@ -287,12 +331,14 @@ class _AppointmentTile extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(width: 4),
-                Icon(Icons.medical_services_rounded, size: 13, color: cs.secondary),
+                Icon(Icons.medical_services_rounded,
+                    size: 13, color: cs.secondary),
               ],
             ),
           ],
           if (appt.facilityName != null &&
-              (appt.facilityName!.ar.isNotEmpty || appt.facilityName!.en.isNotEmpty)) ...[
+              (appt.facilityName!.ar.isNotEmpty ||
+                  appt.facilityName!.en.isNotEmpty)) ...[
             const SizedBox(height: 2),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
@@ -311,7 +357,10 @@ class _AppointmentTile extends ConsumerWidget {
           ],
           if (appt.note != null && appt.note!.isNotEmpty) ...[
             const SizedBox(height: 4),
-            Text(appt.note!, style: AppTypography.labelSm.copyWith(color: cs.onSurfaceVariant), textAlign: TextAlign.right),
+            Text(appt.note!,
+                style:
+                    AppTypography.labelSm.copyWith(color: cs.onSurfaceVariant),
+                textAlign: TextAlign.right),
           ],
           if (appt.isCancellable) ...[
             const SizedBox(height: 10),
@@ -325,27 +374,35 @@ class _AppointmentTile extends ConsumerWidget {
                       title: Text(l.cancelAppointment),
                       content: Text(l.cancelAppointmentConfirm),
                       actions: [
-                        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(l.notNow)),
-                        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(l.cancelAppointment)),
+                        TextButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            child: Text(l.notNow)),
+                        FilledButton(
+                            onPressed: () => Navigator.pop(ctx, true),
+                            child: Text(l.cancelAppointment)),
                       ],
                     ),
                   );
                   if (confirm != true) return;
                   try {
-                    await ref.read(repositoryProvider).cancelAppointment(appt.id);
+                    await ref
+                        .read(repositoryProvider)
+                        .cancelAppointment(appt.id);
                     ref.invalidate(appointmentsProvider);
                     if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.appointmentCancelled)));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(l.appointmentCancelled)));
                     }
                   } catch (e) {
                     if (context.mounted) {
-                      ScaffoldMessenger.of(context)
-                          .showSnackBar(SnackBar(content: Text(friendlyError(e, isAr: isAr))));
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text(friendlyError(e, isAr: isAr))));
                     }
                   }
                 },
                 icon: Icon(Icons.close_rounded, size: 16, color: cs.error),
-                label: Text(l.cancelAppointment, style: AppTypography.labelMd.copyWith(color: cs.error)),
+                label: Text(l.cancelAppointment,
+                    style: AppTypography.labelMd.copyWith(color: cs.error)),
               ),
             ),
           ],
@@ -359,10 +416,12 @@ class _RequestAppointmentSheet extends ConsumerStatefulWidget {
   const _RequestAppointmentSheet();
 
   @override
-  ConsumerState<_RequestAppointmentSheet> createState() => _RequestAppointmentSheetState();
+  ConsumerState<_RequestAppointmentSheet> createState() =>
+      _RequestAppointmentSheetState();
 }
 
-class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentSheet> {
+class _RequestAppointmentSheetState
+    extends ConsumerState<_RequestAppointmentSheet> {
   final _reasonCtrl = TextEditingController();
   final _testPanelCtrl = TextEditingController();
   final _providerSearchCtrl = TextEditingController();
@@ -408,8 +467,8 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
 
   Future<void> _openDirections(double? lat, double? lng) async {
     if (lat == null || lng == null) return;
-    final uri = Uri.parse(
-        'https://www.google.com/maps/search/?api=1&query=$lat,$lng');
+    final uri =
+        Uri.parse('https://www.google.com/maps/search/?api=1&query=$lat,$lng');
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
@@ -452,7 +511,8 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
       _selectedTime = null;
     });
     try {
-      final list = await ref.read(repositoryProvider).doctorSlots(_doctorId!, dateYmd);
+      final list =
+          await ref.read(repositoryProvider).doctorSlots(_doctorId!, dateYmd);
       if (mounted) {
         setState(() {
           _slots = list;
@@ -474,23 +534,32 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
     }
 
     if (_type == AppointmentType.clinic && _doctorId == null) {
-      warn(isAr ? 'اختر العيادة والطبيب أولاً' : 'Please choose a clinic & physician');
+      warn(isAr
+          ? 'اختر العيادة والطبيب أولاً'
+          : 'Please choose a clinic & physician');
       return;
     }
     if (_type == AppointmentType.lab && _labId == null) {
-      warn(isAr ? 'اختر معمل التحاليل أولاً' : 'Please choose a medical analysis lab');
+      warn(isAr
+          ? 'اختر معمل التحاليل أولاً'
+          : 'Please choose a medical analysis lab');
       return;
     }
     if (_type == AppointmentType.radiology && _labId == null) {
-      warn(isAr ? 'اختر مركز الأشعة أولاً' : 'Please choose a radiology center');
+      warn(
+          isAr ? 'اختر مركز الأشعة أولاً' : 'Please choose a radiology center');
       return;
     }
     if ((_type == AppointmentType.lab || _type == AppointmentType.radiology) &&
         _testPanelCtrl.text.trim().isEmpty) {
       warn(
         _type == AppointmentType.radiology
-            ? (isAr ? 'حدد نوع الأشعة المطلوبة' : 'Please enter the required imaging study')
-            : (isAr ? 'حدد نوع التحليل المطلوب' : 'Please enter the required lab test panel'),
+            ? (isAr
+                ? 'حدد نوع الأشعة المطلوبة'
+                : 'Please enter the required imaging study')
+            : (isAr
+                ? 'حدد نوع التحليل المطلوب'
+                : 'Please enter the required lab test panel'),
       );
       return;
     }
@@ -499,16 +568,20 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
       return;
     }
     if (_reasonCtrl.text.trim().length < 3) {
-      warn(isAr ? 'اكتب سبب الحجز باختصار (3 أحرف على الأقل)' : 'Please enter a short booking reason');
+      warn(isAr
+          ? 'اكتب سبب الحجز باختصار (3 أحرف على الأقل)'
+          : 'Please enter a short booking reason');
       return;
     }
 
     setState(() => _busy = true);
     try {
-      final isLabOrRad = _type == AppointmentType.lab || _type == AppointmentType.radiology;
+      final isLabOrRad =
+          _type == AppointmentType.lab || _type == AppointmentType.radiology;
       await ref.read(repositoryProvider).requestAppointment(
             preferredDate: _date!,
-            preferredTime: _type == AppointmentType.clinic ? _selectedTime : null,
+            preferredTime:
+                _type == AppointmentType.clinic ? _selectedTime : null,
             reason: _reasonCtrl.text.trim(),
             doctorId: _type == AppointmentType.clinic ? _doctorId : null,
             labId: isLabOrRad ? _labId : null,
@@ -518,10 +591,12 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
       ref.invalidate(appointmentsProvider);
       if (!mounted) return;
       Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.appointmentRequestSent)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l.appointmentRequestSent)));
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e, isAr: isAr))));
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(friendlyError(e, isAr: isAr))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -554,18 +629,24 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
 
     return SafeArea(
       child: Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        padding:
+            EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
         child: Container(
           margin: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: cs.surfaceContainerLowest, borderRadius: BorderRadius.circular(24)),
+          decoration: BoxDecoration(
+              color: cs.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(24)),
           padding: const EdgeInsets.all(20),
           child: SingleChildScrollView(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(l.requestAppointment, style: AppTypography.headlineMd.copyWith(color: cs.onSurface)),
+                Text(l.requestAppointment,
+                    style:
+                        AppTypography.headlineMd.copyWith(color: cs.onSurface)),
                 const SizedBox(height: 14),
-                Text(l.chooseAppointmentType, style: AppTypography.labelLg.copyWith(color: cs.onSurface)),
+                Text(l.chooseAppointmentType,
+                    style: AppTypography.labelLg.copyWith(color: cs.onSurface)),
                 const SizedBox(height: 8),
                 SegmentedButton<AppointmentType>(
                   showSelectedIcon: false,
@@ -642,7 +723,8 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                                   : (isAr
                                       ? 'يعرض هذا القسم معامل التحاليل الطبية فقط؛ لتأكيد الموعد وإصدار باركود العينة.'
                                       : 'Shows Medical Analysis Labs only to confirm your booking and issue sample barcode.'),
-                          style: AppTypography.labelSm.copyWith(color: cs.onSurface),
+                          style: AppTypography.labelSm
+                              .copyWith(color: cs.onSurface),
                         ),
                       ),
                     ],
@@ -673,8 +755,7 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                                     ? Icons.location_off_rounded
                                     : Icons.location_on_rounded,
                             size: 18,
-                            color:
-                                _geoFailure != null ? cs.error : cs.primary,
+                            color: _geoFailure != null ? cs.error : cs.primary,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -699,8 +780,7 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                           ),
                           IconButton(
                             onPressed: _detectingGeo ? null : _detectGeo,
-                            tooltip:
-                                isAr ? 'تحديث الموقع' : 'Refresh GPS',
+                            tooltip: isAr ? 'تحديث الموقع' : 'Refresh GPS',
                             icon: const Icon(Icons.refresh_rounded, size: 18),
                           ),
                         ],
@@ -715,7 +795,9 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                               icon: const Icon(Icons.my_location_rounded,
                                   size: 16),
                               label: Text(
-                                isAr ? 'تحديد الموقع الآن' : 'Enable / Retry GPS',
+                                isAr
+                                    ? 'تحديد الموقع الآن'
+                                    : 'Enable / Retry GPS',
                               ),
                             ),
                             if (_geoFailure!.openLocationSettings)
@@ -724,9 +806,8 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                                   await Geolocator.openLocationSettings();
                                   await _detectGeo();
                                 },
-                                child: Text(isAr
-                                    ? 'إعدادات GPS'
-                                    : 'Location Settings'),
+                                child: Text(
+                                    isAr ? 'إعدادات GPS' : 'Location Settings'),
                               ),
                             if (_geoFailure!.openAppSettings)
                               OutlinedButton(
@@ -748,7 +829,9 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                 const SizedBox(height: 12),
                 if (_type == AppointmentType.clinic && geo != null) ...[
                   Text(
-                    isAr ? 'اختر العيادة والطبيب المعالج' : 'Choose Clinic & Physician',
+                    isAr
+                        ? 'اختر العيادة والطبيب المعالج'
+                        : 'Choose Clinic & Physician',
                     style: AppTypography.labelLg.copyWith(color: cs.onSurface),
                   ),
                   const SizedBox(height: 6),
@@ -761,12 +844,14 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                           : 'Filter by clinic, physician, or specialty...',
                       isDense: true,
                     ),
-                    onChanged: (v) => setState(() => _providerSearch = v.trim().toLowerCase()),
+                    onChanged: (v) => setState(
+                        () => _providerSearch = v.trim().toLowerCase()),
                   ),
                   const SizedBox(height: 8),
                   doctorsAsync.when(
                     data: (doctors) {
-                      final clinicDocs = doctors.where((d) => d.isClinicOnly).toList();
+                      final clinicDocs =
+                          doctors.where((d) => d.isClinicOnly).toList();
                       final filteredDocs = _providerSearch.isEmpty
                           ? clinicDocs
                           : clinicDocs
@@ -776,7 +861,9 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                                       .contains(_providerSearch))
                               .toList();
                       final selectedVal =
-                          filteredDocs.any((d) => d.id == _doctorId) ? _doctorId : null;
+                          filteredDocs.any((d) => d.id == _doctorId)
+                              ? _doctorId
+                              : null;
                       final chosenDoc = selectedVal == null
                           ? null
                           : filteredDocs
@@ -828,9 +915,13 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                                   Expanded(
                                     child: Text(
                                       [
-                                        if (chosenDoc.facility.pick(loc).isNotEmpty)
+                                        if (chosenDoc.facility
+                                            .pick(loc)
+                                            .isNotEmpty)
                                           chosenDoc.facility.pick(loc),
-                                        if (chosenDoc.formattedAddress(isAr).isNotEmpty)
+                                        if (chosenDoc
+                                            .formattedAddress(isAr)
+                                            .isNotEmpty)
                                           chosenDoc.formattedAddress(isAr),
                                         if (chosenDoc.distanceKm != null)
                                           '${chosenDoc.distanceKm!.toStringAsFixed(1)} ${isAr ? "كم من موقعك" : "km away"}',
@@ -846,8 +937,7 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                                           chosenDoc.longitude),
                                       icon: const Icon(Icons.directions_rounded,
                                           size: 16),
-                                      label: Text(
-                                          isAr ? 'خرائط' : 'Map'),
+                                      label: Text(isAr ? 'خرائط' : 'Map'),
                                     ),
                                 ],
                               ),
@@ -858,7 +948,9 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                     },
                     loading: () => const LinearProgressIndicator(),
                     error: (_, __) => Text(
-                      isAr ? 'تعذر تحميل قائمة العيادات' : 'Could not load clinics list',
+                      isAr
+                          ? 'تعذر تحميل قائمة العيادات'
+                          : 'Could not load clinics list',
                       style: AppTypography.labelSm.copyWith(color: cs.error),
                     ),
                   ),
@@ -867,8 +959,12 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                 if ((isAnalysisTab || isRadiologyTab) && geo != null) ...[
                   Text(
                     isRadiologyTab
-                        ? (isAr ? 'اختر معمل / مركز الأشعة المسجل' : 'Choose Registered Radiology Center')
-                        : (isAr ? 'اختر معمل التحاليل المسجل بالمنظومة' : 'Choose Registered Analysis Laboratory'),
+                        ? (isAr
+                            ? 'اختر معمل / مركز الأشعة المسجل'
+                            : 'Choose Registered Radiology Center')
+                        : (isAr
+                            ? 'اختر معمل التحاليل المسجل بالمنظومة'
+                            : 'Choose Registered Analysis Laboratory'),
                     style: AppTypography.labelLg.copyWith(color: cs.onSurface),
                   ),
                   const SizedBox(height: 6),
@@ -877,17 +973,23 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                     decoration: InputDecoration(
                       prefixIcon: const Icon(Icons.search_rounded, size: 18),
                       hintText: isRadiologyTab
-                          ? (isAr ? 'ابحث باسم مركز الأشعة أو الفرع...' : 'Filter by radiology center or branch...')
-                          : (isAr ? 'ابحث باسم معمل التحاليل أو الفرع...' : 'Filter by analysis lab name or branch...'),
+                          ? (isAr
+                              ? 'ابحث باسم مركز الأشعة أو الفرع...'
+                              : 'Filter by radiology center or branch...')
+                          : (isAr
+                              ? 'ابحث باسم معمل التحاليل أو الفرع...'
+                              : 'Filter by analysis lab name or branch...'),
                       isDense: true,
                     ),
-                    onChanged: (v) => setState(() => _providerSearch = v.trim().toLowerCase()),
+                    onChanged: (v) => setState(
+                        () => _providerSearch = v.trim().toLowerCase()),
                   ),
                   const SizedBox(height: 8),
                   labsAsync.when(
                     data: (labs) {
                       final typeScopedLabs = labs
-                          .where((l) => isRadiologyTab ? l.isRadiology : l.isAnalysis)
+                          .where((l) =>
+                              isRadiologyTab ? l.isRadiology : l.isAnalysis)
                           .toList();
                       final filteredLabs = _providerSearch.isEmpty
                           ? typeScopedLabs
@@ -898,7 +1000,9 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                                       .contains(_providerSearch))
                               .toList();
                       final selectedLab =
-                          filteredLabs.any((l) => l.id == _labId) ? _labId : null;
+                          filteredLabs.any((l) => l.id == _labId)
+                              ? _labId
+                              : null;
                       final chosenLab = selectedLab == null
                           ? null
                           : filteredLabs
@@ -913,11 +1017,19 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                             hint: Text(
                               filteredLabs.isEmpty
                                   ? (isRadiologyTab
-                                      ? (isAr ? 'لا يوجد مركز أشعة في نطاق موقعك' : 'No radiology centers in area')
-                                      : (isAr ? 'لا يوجد معمل تحاليل في نطاق موقعك' : 'No analysis labs in area'))
+                                      ? (isAr
+                                          ? 'لا يوجد مركز أشعة في نطاق موقعك'
+                                          : 'No radiology centers in area')
+                                      : (isAr
+                                          ? 'لا يوجد معمل تحاليل في نطاق موقعك'
+                                          : 'No analysis labs in area'))
                                   : (isRadiologyTab
-                                      ? (isAr ? '— مراكز الأشعة في ${geo.governorateAr} —' : '— Radiology Centers in ${geo.governorateEn} —')
-                                      : (isAr ? '— معامل التحاليل في ${geo.governorateAr} —' : '— Analysis Labs in ${geo.governorateEn} —')),
+                                      ? (isAr
+                                          ? '— مراكز الأشعة في ${geo.governorateAr} —'
+                                          : '— Radiology Centers in ${geo.governorateEn} —')
+                                      : (isAr
+                                          ? '— معامل التحاليل في ${geo.governorateAr} —'
+                                          : '— Analysis Labs in ${geo.governorateEn} —')),
                             ),
                             items: [
                               for (final lab in filteredLabs)
@@ -947,7 +1059,9 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                                   Expanded(
                                     child: Text(
                                       [
-                                        if (chosenLab.formattedAddress(isAr).isNotEmpty)
+                                        if (chosenLab
+                                            .formattedAddress(isAr)
+                                            .isNotEmpty)
                                           chosenLab.formattedAddress(isAr),
                                         if (chosenLab.distanceKm != null)
                                           '${chosenLab.distanceKm!.toStringAsFixed(1)} ${isAr ? "كم من موقعك" : "km away"}',
@@ -975,8 +1089,12 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                     loading: () => const LinearProgressIndicator(),
                     error: (_, __) => Text(
                       isRadiologyTab
-                          ? (isAr ? 'تعذر تحميل قائمة مراكز الأشعة' : 'Could not load radiology centers list')
-                          : (isAr ? 'تعذر تحميل قائمة معامل التحاليل' : 'Could not load analysis laboratories list'),
+                          ? (isAr
+                              ? 'تعذر تحميل قائمة مراكز الأشعة'
+                              : 'Could not load radiology centers list')
+                          : (isAr
+                              ? 'تعذر تحميل قائمة معامل التحاليل'
+                              : 'Could not load analysis laboratories list'),
                       style: AppTypography.labelSm.copyWith(color: cs.error),
                     ),
                   ),
@@ -990,10 +1108,13 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                     spacing: 6,
                     runSpacing: 6,
                     children: [
-                      for (final panel in (isRadiologyTab ? _commonRadiologyStudies : _commonLabPanels))
+                      for (final panel in (isRadiologyTab
+                          ? _commonRadiologyStudies
+                          : _commonLabPanels))
                         ActionChip(
                           label: Text(panel, style: AppTypography.labelSm),
-                          onPressed: () => setState(() => _testPanelCtrl.text = panel),
+                          onPressed: () =>
+                              setState(() => _testPanelCtrl.text = panel),
                         ),
                     ],
                   ),
@@ -1002,16 +1123,20 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                     controller: _testPanelCtrl,
                     maxLength: 120,
                     decoration: InputDecoration(
-                      hintText: isRadiologyTab ? l.radiologyStudyHint : l.testPanelHint,
+                      hintText: isRadiologyTab
+                          ? l.radiologyStudyHint
+                          : l.testPanelHint,
                     ),
                   ),
                   const SizedBox(height: 8),
                 ],
-                Text(l.appointmentReasonLabel, style: AppTypography.labelLg.copyWith(color: cs.onSurface)),
+                Text(l.appointmentReasonLabel,
+                    style: AppTypography.labelLg.copyWith(color: cs.onSurface)),
                 const SizedBox(height: 6),
                 TextField(controller: _reasonCtrl, maxLength: 300, maxLines: 2),
                 const SizedBox(height: 8),
-                Text(l.preferredDateLabel, style: AppTypography.labelLg.copyWith(color: cs.onSurface)),
+                Text(l.preferredDateLabel,
+                    style: AppTypography.labelLg.copyWith(color: cs.onSurface)),
                 const SizedBox(height: 6),
                 OutlinedButton.icon(
                   onPressed: () async {
@@ -1029,13 +1154,19 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                   },
                   icon: Icon(Icons.calendar_month_rounded, color: cs.primary),
                   label: Text(
-                    _date == null ? l.preferredDateLabel : DateFormat.yMMMd(isAr ? 'ar' : 'en').format(_date!),
+                    _date == null
+                        ? l.preferredDateLabel
+                        : DateFormat.yMMMd(isAr ? 'ar' : 'en').format(_date!),
                   ),
                 ),
-                if (_type == AppointmentType.clinic && _doctorId != null && _date != null) ...[
+                if (_type == AppointmentType.clinic &&
+                    _doctorId != null &&
+                    _date != null) ...[
                   const SizedBox(height: 10),
                   Text(
-                    isAr ? 'المواعيد المتاحة في جدول العيادة المختارة:' : 'Clinic Available Time Slots:',
+                    isAr
+                        ? 'المواعيد المتاحة في جدول العيادة المختارة:'
+                        : 'Clinic Available Time Slots:',
                     style: AppTypography.labelLg.copyWith(color: cs.onSurface),
                   ),
                   const SizedBox(height: 6),
@@ -1043,8 +1174,11 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                     const LinearProgressIndicator()
                   else if (_slots.isEmpty)
                     Text(
-                      isAr ? 'لا توجد فترات متاحة في هذا اليوم — اختر يوماً آخر' : 'No open slots on this date',
-                      style: AppTypography.labelSm.copyWith(color: cs.onSurfaceVariant),
+                      isAr
+                          ? 'لا توجد فترات متاحة في هذا اليوم — اختر يوماً آخر'
+                          : 'No open slots on this date',
+                      style: AppTypography.labelSm
+                          .copyWith(color: cs.onSurfaceVariant),
                     )
                   else
                     Wrap(
@@ -1055,7 +1189,8 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                           ChoiceChip(
                             label: Text(s),
                             selected: _selectedTime == s,
-                            onSelected: (sel) => setState(() => _selectedTime = sel ? s : null),
+                            onSelected: (sel) =>
+                                setState(() => _selectedTime = sel ? s : null),
                           ),
                       ],
                     ),
@@ -1064,7 +1199,11 @@ class _RequestAppointmentSheetState extends ConsumerState<_RequestAppointmentShe
                 ElevatedButton(
                   onPressed: _busy ? null : _submit,
                   child: _busy
-                      ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: cs.onPrimary))
+                      ? SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: cs.onPrimary))
                       : Text(l.submitRequest),
                 ),
               ],
