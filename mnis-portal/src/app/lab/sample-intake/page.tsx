@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
+import { useSearchParams } from "next/navigation";
 import { TestTubes, Clock, CheckCircle2, Truck, FlaskConical, XCircle, RefreshCw } from "lucide-react";
 import { useAutoRefresh } from "@/lib/hooks/useAutoRefresh";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
@@ -49,15 +50,20 @@ const PRIORITY_TONE: Record<LabSample["priority"], "neutral" | "warning" | "erro
   stat: "error",
 };
 
-export default function SampleIntakePage() {
+function SampleIntakeInner() {
   const { locale } = useLocale();
   const { user: me } = useAuth();
   const { push } = useToast();
   const handleError = useApiError();
+  const searchParams = useSearchParams();
+  const initialQuery = searchParams.get("q") ?? "";
   const ar = locale === "ar";
   const [samples, setSamples] = useState<LabSample[]>([]);
   const [referrals, setReferrals] = useState<Awaited<ReturnType<typeof api.getReferrals>>>([]);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
+  useEffect(() => {
+    if (initialQuery) setQuery(initialQuery);
+  }, [initialQuery]);
   const [onlyMyLab, setOnlyMyLab] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -246,5 +252,13 @@ export default function SampleIntakePage() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+export default function SampleIntakePage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-sm text-on-surface-variant">Loading...</div>}>
+      <SampleIntakeInner />
+    </Suspense>
   );
 }

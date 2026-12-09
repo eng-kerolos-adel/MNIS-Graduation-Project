@@ -372,38 +372,55 @@ export class ReceptionService {
       throw new BadRequestException('NO_DELETION_REQUEST_PENDING');
     }
 
-    await this.prisma.$transaction(async (tx) => {
-      await tx.orCase.deleteMany({ where: { patientId } });
-      await tx.bed.updateMany({
-        where: { patientId },
-        data: { patientId: null, status: 'AVAILABLE', acuity: null, admittedAt: null },
-      });
-      await tx.erCase.deleteMany({ where: { patientId } });
-      await tx.conditionFlag.deleteMany({ where: { patientId } });
-      await tx.labSample.deleteMany({ where: { patientId } });
-      await tx.radiologyUpload.deleteMany({ where: { patientId } });
-      await tx.renewalRequest.deleteMany({ where: { patientId } });
-      await tx.pharmacyClaim.deleteMany({ where: { patientId } });
-      await tx.chronicAllowance.deleteMany({ where: { patientId } });
-      await tx.prescription.deleteMany({ where: { patientId } });
-      await tx.visit.deleteMany({ where: { patientId } });
-      await tx.appointment.deleteMany({ where: { patientId } });
-      await tx.referral.deleteMany({ where: { patientId } });
-      await tx.document.deleteMany({ where: { patientId } });
-      await tx.shareToken.deleteMany({ where: { patientId } });
-      await tx.nfcCard.deleteMany({ where: { patientId } });
+    await this.prisma.$transaction(
+      async (tx) => {
+        // Batch 1: independent child records (parallelized for remote DB latency)
+        await Promise.all([
+          tx.orCase.deleteMany({ where: { patientId } }),
+          tx.bed.updateMany({
+            where: { patientId },
+            data: { patientId: null, status: 'AVAILABLE', acuity: null, admittedAt: null },
+          }),
+          tx.erCase.deleteMany({ where: { patientId } }),
+          tx.conditionFlag.deleteMany({ where: { patientId } }),
+          tx.radiologyUpload.deleteMany({ where: { patientId } }),
+          tx.renewalRequest.deleteMany({ where: { patientId } }),
+          tx.pharmacyClaim.deleteMany({ where: { patientId } }),
+          tx.chronicAllowance.deleteMany({ where: { patientId } }),
+          tx.medicationReminder.deleteMany({ where: { patientId } }),
+          tx.visit.deleteMany({ where: { patientId } }),
+          tx.appointment.deleteMany({ where: { patientId } }),
+          tx.referral.deleteMany({ where: { patientId } }),
+          tx.document.deleteMany({ where: { patientId } }),
+          tx.shareToken.deleteMany({ where: { patientId } }),
+          tx.nfcCard.deleteMany({ where: { patientId } }),
+        ]);
 
-      const citizenUser = await tx.user.findUnique({
-        where: { patientId },
-        select: { id: true },
-      });
-      if (citizenUser) {
-        await tx.pushNotification.deleteMany({ where: { userId: citizenUser.id } });
-        await tx.user.delete({ where: { id: citizenUser.id } });
-      }
+        // Batch 2: parent clinical orders whose child claims/flags/reminders are cleared
+        await Promise.all([
+          tx.labSample.deleteMany({ where: { patientId } }),
+          tx.prescription.deleteMany({ where: { patientId } }),
+        ]);
 
-      await tx.patient.delete({ where: { id: patientId } });
-    });
+        // Batch 3: user auth & notification tokens
+        const citizenUser = await tx.user.findUnique({
+          where: { patientId },
+          select: { id: true },
+        });
+        if (citizenUser) {
+          await Promise.all([
+            tx.pushNotification.deleteMany({ where: { userId: citizenUser.id } }),
+            tx.refreshToken.deleteMany({ where: { userId: citizenUser.id } }),
+            tx.pushToken.deleteMany({ where: { userId: citizenUser.id } }),
+          ]);
+          await tx.user.delete({ where: { id: citizenUser.id } });
+        }
+
+        // Batch 4: citizen record
+        await tx.patient.delete({ where: { id: patientId } });
+      },
+      { maxWait: 15_000, timeout: 30_000 },
+    );
 
     return { deleted: true, patientId, mti: patient.mti };
   }

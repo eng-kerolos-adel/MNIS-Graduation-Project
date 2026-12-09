@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Suspense, useCallback, useEffect, useState, type FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   UserPlus,
   CreditCard,
@@ -22,8 +23,11 @@ import {
   RefreshCw,
   Globe,
   Camera,
+  Lock,
+  Unlock,
 } from "lucide-react";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
+import { useNfcReader } from "@/lib/nfc/NfcReaderProvider";
 import { useToast } from "@/lib/toast/ToastProvider";
 import { useApiError } from "@/lib/api/useApiError";
 import { useAuth } from "@/lib/auth/AuthProvider";
@@ -53,11 +57,14 @@ import { pick } from "@/lib/utils/format";
 const field =
   "h-11 w-full rounded-lg bg-surface-container-low px-3 text-sm outline-none focus:ring-2 focus:ring-secondary/50";
 
-export default function CitizenAccountsPage() {
+function CitizenAccountsInner() {
   const { locale } = useLocale();
   const { push } = useToast();
   const handleError = useApiError();
   const { user } = useAuth();
+  const nfc = useNfcReader();
+  const searchParams = useSearchParams();
+  const initialQ = searchParams.get("q") ?? "";
   const ar = locale === "ar";
   const isMinistryOrAdmin = user?.role === "EXECUTIVE";
 
@@ -75,8 +82,16 @@ export default function CitizenAccountsPage() {
     mti?: string;
   } | null>(null);
   const [citizens, setCitizens] = useState<NationalIdentity[]>([]);
-  const [searchQ, setSearchQ] = useState("");
-  const [issuedNfc, setIssuedNfc] = useState<{ mti: string; token: string } | null>(null);
+  const [searchQ, setSearchQ] = useState(initialQ);
+  const [hwBusyId, setHwBusyId] = useState<string | null>(null);
+  const [unlockBusy, setUnlockBusy] = useState(false);
+  const [issuedNfc, setIssuedNfc] = useState<{
+    mti: string;
+    token: string;
+    uid?: string;
+    cardType?: string;
+    locked?: boolean;
+  } | null>(null);
   const [phoneTarget, setPhoneTarget] = useState<NationalIdentity | null>(null);
   const [phoneInput, setPhoneInput] = useState("");
   const [phoneBusy, setPhoneBusy] = useState(false);
@@ -141,9 +156,10 @@ export default function CitizenAccountsPage() {
   );
 
   useEffect(() => {
-    void loadCitizens("");
+    setSearchQ(initialQ);
+    void loadCitizens(initialQ);
     void syncLocations(false);
-  }, [loadCitizens, syncLocations]);
+  }, [initialQ, loadCitizens, syncLocations]);
 
   const editGovObj = governorates.find((g) => g.en === addrGov);
 
@@ -171,6 +187,94 @@ export default function CitizenAccountsPage() {
     addrAreaSearch,
     liveOsmAreas,
   );
+
+  async function handleHardwareWriteAndLock(p: NationalIdentity) {
+    const pid = patientId(p);
+    setHwBusyId(pid);
+    try {
+      if (!nfc.connected) {
+        const ok = await nfc.connect();
+        if (!ok) return;
+      }
+      const info = await nfc.readCardInfo();
+      if (info.type !== "MIFARE_1K" && info.type !== "MIFARE_UL") {
+        push(
+          "error",
+          ar
+            ? "نوع الكارت غير مدعوم — ضع كارت MIFARE Classic 1KB أو Ultralight"
+            : "Unsupported card type — use MIFARE Classic 1KB or Ultralight",
+        );
+        return;
+      }
+      const prep = await api.prepareHardwareNfcCard({
+        patientId: pid,
+        uid: info.uid,
+        cardType: info.type,
+        replaceExisting: true,
+      });
+      const isLockedWrite =
+        prep.cardType === "MIFARE_1K" && Boolean(prep.keyA) && Boolean(prep.keyB);
+      const writeRes = isLockedWrite
+        ? await nfc.lockWriteCardToken(prep.uid, prep.token, prep.keyA!, prep.keyB!)
+        : await nfc.writeCardToken(prep.uid, prep.token);
+      await api.confirmHardwareNfcCard({
+        cardId: prep.cardId,
+        uid: prep.uid,
+        verified: writeRes.verified,
+        locked: isLockedWrite ? Boolean(writeRes.locked) : false,
+      });
+      setIssuedNfc({
+        mti: p.mti,
+        token: prep.token,
+        uid: writeRes.uid,
+        cardType: writeRes.type,
+        locked: isLockedWrite && Boolean(writeRes.locked),
+      });
+      push(
+        "success",
+        isLockedWrite
+          ? (ar
+              ? `تمت كتابة وقفل شريحة ${pick(p.fullName, locale)} بمفتاح فريد (Read-Only Key A)`
+              : `Card written & locked for ${pick(p.fullName, locale)}`)
+          : (ar
+              ? `تمت كتابة شريحة ${pick(p.fullName, locale)} وربط الـ UID بنجاح`
+              : `Card written & UID-bound for ${pick(p.fullName, locale)}`),
+        `UID: ${writeRes.uid} • ${writeRes.mem}`,
+      );
+    } catch (e) {
+      handleError(e);
+    } finally {
+      setHwBusyId(null);
+    }
+  }
+
+  async function handleUnlockCardReset() {
+    setUnlockBusy(true);
+    try {
+      if (!nfc.connected) {
+        const ok = await nfc.connect();
+        if (!ok) return;
+      }
+      const info = await nfc.readCardInfo();
+      if (info.type !== "MIFARE_1K") {
+        push(
+          "error",
+          ar ? "فك القفل متاح لكروت MIFARE Classic 1KB المقفولة فقط" : "Unlock applies to locked MIFARE Classic 1KB cards only",
+        );
+        return;
+      }
+      const res = await api.getHardwareUnlockKey(info.uid);
+      await nfc.unlockCard(res.uid, res.keyB);
+      push(
+        "success",
+        ar ? `تم فك قفل وتهيئة الشريحة (${res.uid}) وإعادتها لحالة المصنع` : `Card (${res.uid}) wiped & reset to factory state`,
+      );
+    } catch (e) {
+      handleError(e);
+    } finally {
+      setUnlockBusy(false);
+    }
+  }
 
   async function handleIssueOrReplaceNfc(p: NationalIdentity) {
     try {
@@ -361,27 +465,48 @@ export default function CitizenAccountsPage() {
         }
         badge={ar ? "الاستقبال الموحد" : "Unified Reception"}
         actions={
-          <Link href="/reception/register">
-            <Button icon={<UserPlus className="h-4 w-4" />}>
-              {ar ? "تسجيل مواطن جديد لأول مرة" : "Register New Citizen"}
-            </Button>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            {nfc.supported && (
+              <Button
+                type="button"
+                variant="outline"
+                loading={unlockBusy}
+                onClick={() => void handleUnlockCardReset()}
+                icon={<Unlock className="h-4 w-4" />}
+              >
+                {ar ? "تهيئة / فك قفل شريحة" : "Reset Locked Card"}
+              </Button>
+            )}
+            <Link href="/reception/register">
+              <Button icon={<UserPlus className="h-4 w-4" />}>
+                {ar ? "تسجيل مواطن جديد لأول مرة" : "Register New Citizen"}
+              </Button>
+            </Link>
+          </div>
         }
       />
 
       {issuedNfc && (
         <Card className="border-emerald-500/40 bg-emerald-500/10 p-4 flex flex-wrap items-center justify-between gap-4">
-          <div className="text-xs">
+          <div className="text-xs space-y-1">
             <p className="font-bold text-sm text-emerald-600 flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4" />
               {ar
                 ? `تم إصدار وتفعيل كارت الطوارئ الذكي (NFC/QR) للمواطن (${issuedNfc.mti})`
                 : `NFC/QR Smart Emergency Card Issued & Activated (${issuedNfc.mti})`}
             </p>
-            <p className="font-mono text-on-surface-variant mt-1">
+            <p className="font-mono text-on-surface-variant">
               {ar ? "رمز بطاقة الطوارئ الذكية (NFC):" : "Smart NFC Card Reference:"}{" "}
               {issuedNfc.token}
             </p>
+            {issuedNfc.uid && (
+              <p className="font-bold text-emerald-700 dark:text-emerald-300">
+                UID: {issuedNfc.uid} • {issuedNfc.cardType}{" "}
+                {issuedNfc.locked
+                  ? (ar ? "• القطاع 1 مقفول ضد التعديل الخارجي (Key A Read-Only)" : "• Sector 1 Locked (Key A Read-Only)")
+                  : ""}
+              </p>
+            )}
           </div>
           <a
             href={`/emergency?token=${encodeURIComponent(issuedNfc.token)}`}
@@ -607,6 +732,17 @@ export default function CitizenAccountsPage() {
                 >
                   {ar ? "إشعار Push" : "Push"}
                 </Button>
+                {nfc.supported && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    loading={hwBusyId === patientId(p)}
+                    icon={<Lock className="w-3.5 h-3.5" />}
+                    onClick={() => void handleHardwareWriteAndLock(p)}
+                  >
+                    {ar ? "كتابة وقفل بطاقة PN512" : "Write & Lock Card"}
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="outline"
@@ -1009,5 +1145,13 @@ export default function CitizenAccountsPage() {
         </form>
       </Modal>
     </div>
+  );
+}
+
+export default function CitizenAccountsPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-sm text-on-surface-variant">Loading...</div>}>
+      <CitizenAccountsInner />
+    </Suspense>
   );
 }

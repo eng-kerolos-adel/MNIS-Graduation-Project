@@ -2,8 +2,22 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ExternalLink, Globe, RefreshCw, Search, ShieldCheck, UserPlus, Users } from "lucide-react";
+import {
+  CheckCircle2,
+  Cpu,
+  CreditCard,
+  ExternalLink,
+  Globe,
+  Loader2,
+  Radio,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
+import { useNfcReader } from "@/lib/nfc/NfcReaderProvider";
 import { useToast } from "@/lib/toast/ToastProvider";
 import { useApiError } from "@/lib/api/useApiError";
 import { api } from "@/lib/data/service";
@@ -32,7 +46,26 @@ export default function RegisterCitizenPage() {
   const { locale } = useLocale();
   const { push } = useToast();
   const handleError = useApiError();
+  const nfc = useNfcReader();
   const ar = locale === "ar";
+
+  const [detectedCard, setDetectedCard] = useState<{
+    uid: string;
+    type: "MIFARE_1K" | "MIFARE_UL";
+    typeName: string;
+    sak: string;
+  } | null>(null);
+  const [checkingCard, setCheckingCard] = useState(false);
+  const [hwWriteState, setHwWriteState] = useState<{
+    status: "idle" | "writing" | "done" | "error";
+    patientId?: string;
+    mti?: string;
+    uid?: string;
+    cardType?: string;
+    mem?: string;
+    locked?: boolean;
+    error?: string;
+  }>({ status: "idle" });
 
   const [governorates, setGovernorates] = useState<EgyptGovernorate[]>(
     EGYPT_GOVERNORATES_DEFAULT,
@@ -132,6 +165,110 @@ export default function RegisterCitizenPage() {
     Boolean(f.photoUrl) &&
     idPhotoVerified;
 
+  async function detectPhysicalCard() {
+    setCheckingCard(true);
+    try {
+      if (!nfc.connected) {
+        const ok = await nfc.connect();
+        if (!ok) return null;
+      }
+      const info = await nfc.readCardInfo();
+      if (info.type !== "MIFARE_1K" && info.type !== "MIFARE_UL") {
+        push(
+          "error",
+          ar
+            ? "نوع الكارت غير مدعوم — ضع كارت MIFARE Classic 1KB أو MIFARE Ultralight"
+            : "Unsupported card — place MIFARE Classic 1KB or Ultralight",
+        );
+        return null;
+      }
+      const card = {
+        uid: info.uid,
+        type: info.type,
+        typeName: info.typeName,
+        sak: info.sak,
+      };
+      setDetectedCard(card);
+      push(
+        "success",
+        ar ? `تم فحص الكارت الفيزيائي (${card.typeName})` : `Card ready (${card.typeName})`,
+        `UID: ${card.uid}`,
+      );
+      return card;
+    } catch (err) {
+      push("error", err instanceof Error ? err.message : String(err));
+      return null;
+    } finally {
+      setCheckingCard(false);
+    }
+  }
+
+  async function writeBoundCardForPatient(patientId: string, mti?: string) {
+    setHwWriteState({ status: "writing", patientId, mti });
+    try {
+      let card = detectedCard;
+      if (!card) {
+        card = await detectPhysicalCard();
+      }
+      if (!card) {
+        setHwWriteState({
+          status: "error",
+          patientId,
+          mti,
+          error: ar ? "يرجى وضع الكارت على قارئ PN512 ثم إعادة المحاولة" : "Place card on PN512 reader and retry",
+        });
+        return;
+      }
+      const prep = await api.prepareHardwareNfcCard({
+        patientId,
+        uid: card.uid,
+        cardType: card.type,
+        replaceExisting: true,
+      });
+      const isLockedWrite =
+        prep.cardType === "MIFARE_1K" && Boolean(prep.keyA) && Boolean(prep.keyB);
+      const writeRes = isLockedWrite
+        ? await nfc.lockWriteCardToken(prep.uid, prep.token, prep.keyA!, prep.keyB!)
+        : await nfc.writeCardToken(prep.uid, prep.token);
+      await api.confirmHardwareNfcCard({
+        cardId: prep.cardId,
+        uid: prep.uid,
+        verified: writeRes.verified,
+        locked: isLockedWrite ? Boolean(writeRes.locked) : false,
+      });
+      setHwWriteState({
+        status: "done",
+        patientId,
+        mti,
+        uid: writeRes.uid,
+        cardType: writeRes.type,
+        mem: writeRes.mem,
+        locked: isLockedWrite && Boolean(writeRes.locked),
+      });
+      setDetectedCard(null);
+      push(
+        "success",
+        isLockedWrite
+          ? (ar
+              ? "تمت الكتابة وقفل القطاع 1 بمفتاح فريد (Read-Only Key A) وربط الـ UID بنجاح"
+              : "Card written, Sector 1 cryptographically locked & UID-bound")
+          : (ar
+              ? "تمت كتابة الشريحة والتحقق الفعلي (Read-Back Verified) وربط UID بنجاح"
+              : "Physical card written, verified & UID-bound"),
+        `UID: ${writeRes.uid} • ${writeRes.mem}`,
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setHwWriteState({
+        status: "error",
+        patientId,
+        mti,
+        error: msg,
+      });
+      push("error", ar ? "فشلت كتابة الشريحة" : "Hardware card write failed", msg);
+    }
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -158,6 +295,7 @@ export default function RegisterCitizenPage() {
       });
       void logPortalFeatureEvent("reception_citizen_created", {
         hasPhone: true,
+        hardwareCardBound: Boolean(detectedCard),
       });
       setCred({
         loginId: r.loginId,
@@ -172,6 +310,11 @@ export default function RegisterCitizenPage() {
           : "Citizen account, address, phone & NFC card issued",
         `MTI: ${r.mti}`,
       );
+      if (detectedCard) {
+        await writeBoundCardForPatient(r.patientId, r.mti);
+      } else {
+        setHwWriteState({ status: "idle", patientId: r.patientId, mti: r.mti });
+      }
       setF({
         nationalId: "",
         phone: "",
@@ -221,29 +364,130 @@ export default function RegisterCitizenPage() {
 
       {cred?.nfcToken && (
         <Card className="border-emerald-500/40 bg-emerald-500/10 p-4 flex flex-wrap items-center justify-between gap-4">
-          <div className="text-xs">
+          <div className="text-xs space-y-1">
             <p className="font-bold text-sm text-emerald-600 flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4" />
               {ar
                 ? `تم إصدار وتفعيل كارت الطوارئ الذكي (NFC/QR) للمواطن (${cred.mti})`
                 : `NFC/QR Smart Emergency Card Issued & Activated (${cred.mti})`}
             </p>
-            <p className="font-mono text-on-surface-variant mt-1">
+            <p className="font-mono text-on-surface-variant">
               {ar ? "رمز بطاقة الطوارئ الذكية (NFC):" : "Smart NFC Card Reference:"}{" "}
               {cred.nfcToken}
             </p>
+            {hwWriteState.status === "done" && (
+              <p className="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4" />
+                {hwWriteState.locked
+                  ? (ar
+                      ? `تمت الكتابة وقفل القطاع 1 نهائياً ضد التعديل من أي قارئ خارجي (UID: ${hwWriteState.uid} • ${hwWriteState.cardType})`
+                      : `Written, Verified & Sector 1 Locked — Key A Read-Only (UID: ${hwWriteState.uid} • ${hwWriteState.cardType})`)
+                  : (ar
+                      ? `تمت الكتابة الفعلية على الشريحة والتحقق (UID: ${hwWriteState.uid} • ${hwWriteState.cardType} • ${hwWriteState.mem})`
+                      : `Written & Verified on Physical Card (UID: ${hwWriteState.uid} • ${hwWriteState.cardType} • ${hwWriteState.mem})`)}
+              </p>
+            )}
+            {hwWriteState.status === "error" && (
+              <p className="font-bold text-error">
+                {ar ? `تعذرت كتابة الشريحة: ${hwWriteState.error}` : `Hardware write failed: ${hwWriteState.error}`}
+              </p>
+            )}
           </div>
-          <a
-            href={`/emergency?token=${encodeURIComponent(cred.nfcToken)}`}
-            target="_blank"
-            rel="noreferrer"
-            className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 flex items-center gap-1.5"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            {ar ? "معاينة صفحة طوارئ المواطن (NFC Rescue Scan)" : "Open Emergency NFC Scan Page"}
-          </a>
+          <div className="flex flex-wrap items-center gap-2">
+            {hwWriteState.patientId && hwWriteState.status !== "done" && nfc.supported && (
+              <Button
+                type="button"
+                size="sm"
+                loading={hwWriteState.status === "writing" || checkingCard}
+                onClick={() => void writeBoundCardForPatient(hwWriteState.patientId!, hwWriteState.mti)}
+                icon={<CreditCard className="h-3.5 w-3.5" />}
+              >
+                {ar ? "كتابة/إعادة كتابة البطاقة على الشريحة" : "Write / Retry Hardware Card"}
+              </Button>
+            )}
+            <a
+              href={`/emergency?token=${encodeURIComponent(cred.nfcToken)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 flex items-center gap-1.5"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              {ar ? "معاينة صفحة طوارئ المواطن (NFC Rescue Scan)" : "Open Emergency NFC Scan Page"}
+            </a>
+          </div>
         </Card>
       )}
+
+      {/* HW-147C / PN512 Hardware Card Enrollment Panel */}
+      <Card className="border-secondary/35 bg-secondary/5">
+        <CardHeader className="pb-2">
+          <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-base">
+            <span className="flex items-center gap-2">
+              <Cpu className="h-5 w-5 text-secondary" />
+              {ar ? "البطاقة الذكية (HW-147C / PN512 NFC)" : "Smart Card Hardware Enrollment (HW-147C / PN512)"}
+            </span>
+            <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+              nfc.connected
+                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                : "bg-surface-container-high text-on-surface-variant"
+            }`}>
+              <span className={`h-2 w-2 rounded-full ${nfc.connected ? "bg-emerald-500 animate-pulse" : "bg-outline"}`} />
+              {nfc.connected
+                ? `PN512 ${nfc.fwVersion ?? "READY"} (115200)`
+                : (ar ? "القارئ غير متصل" : "Reader disconnected")}
+            </span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1 text-xs text-on-surface-variant">
+            <p>
+              {ar
+                ? "ضع كارت المواطن (MIFARE Classic 1KB أو Ultralight) على قارئ PN512 ثم افحصه قبل حفظ الحساب ليتم كتابة التوكن المشفّر تلقائياً والتحقق منه مع ربط الـ UID (بدون أي بيانات طبية على الشريحة)."
+                : "Place the citizen's card (MIFARE Classic 1KB or Ultralight) on the PN512 reader and detect it before submitting to automatically write, Read-Back verify, and UID-bind the opaque security token."}
+            </p>
+            {detectedCard && (
+              <div className="mt-1 inline-flex flex-wrap items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 font-mono text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                <CheckCircle2 className="h-4 w-4" />
+                <span>UID: {detectedCard.uid}</span>
+                <span>• {detectedCard.typeName}</span>
+                <span>• SAK {detectedCard.sak}</span>
+                <span>• {ar ? "جاهز للكتابة والتشفير (UID Bound)" : "Ready for UID-Bound Write"}</span>
+              </div>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {!nfc.supported ? (
+              <span className="text-xs font-semibold text-amber-600">
+                {ar ? "استخدم Chrome أو Edge لربط USB" : "Use Chrome/Edge for Web Serial"}
+              </span>
+            ) : (
+              <>
+                {!nfc.connected && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    loading={nfc.connecting}
+                    onClick={() => void nfc.connect()}
+                    icon={<Radio className="h-4 w-4" />}
+                  >
+                    {ar ? "توصيل قارئ PN512" : "Connect PN512"}
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  loading={checkingCard || nfc.busy}
+                  onClick={() => void detectPhysicalCard()}
+                  icon={checkingCard ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
+                >
+                  {ar ? "فحص الكارت الموضوع على القارئ" : "Detect Card on Reader"}
+                </Button>
+              </>
+            )}
+          </div>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
@@ -538,11 +782,13 @@ export default function RegisterCitizenPage() {
               <Button
                 type="submit"
                 size="lg"
-                loading={busy}
+                loading={busy || hwWriteState.status === "writing"}
                 disabled={!valid}
                 icon={<UserPlus className="h-5 w-5" />}
               >
-                {ar ? "فتح الحساب وإصدار بطاقة NFC" : "Open Account & Issue NFC Card"}
+                {detectedCard
+                  ? (ar ? "إنشاء الحساب وكتابة البطاقة وحفظ" : "Create Account, Write Card & Save")
+                  : (ar ? "فتح الحساب وإصدار بطاقة NFC" : "Open Account & Issue NFC Card")}
               </Button>
             </div>
           </form>

@@ -2,8 +2,9 @@
 
 import { useEffect, useState, Suspense, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
-import { ShieldAlert, Phone, AlertTriangle, Heart, Droplet, CheckCircle2, AlertOctagon, Radio, Search } from "lucide-react";
+import { ShieldAlert, Phone, AlertTriangle, Heart, Droplet, CheckCircle2, AlertOctagon, Radio, Search, Loader2 } from "lucide-react";
 import { api } from "@/lib/data/service";
+import { useNfcReader } from "@/lib/nfc/NfcReaderProvider";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface EmergencyData {
@@ -24,18 +25,19 @@ const renderItem = (item: string | { en?: string; ar?: string }) =>
 function EmergencyTriageContent() {
   const searchParams = useSearchParams();
   const initialToken = searchParams.get("mti") || searchParams.get("token") || "";
+  const nfc = useNfcReader();
 
   const [inputToken, setInputToken] = useState(initialToken);
   const [loading, setLoading] = useState(Boolean(initialToken));
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<EmergencyData | null>(null);
 
-  const verify = useCallback(async (tok: string) => {
+  const verify = useCallback(async (tok: string, uid?: string) => {
     if (!tok.trim()) return;
     setLoading(true);
     setError(null);
     try {
-      const res: any = await api.verifyNfcCard(tok.trim());
+      const res: any = await api.verifyNfcCard(tok.trim(), uid);
       setData(res);
     } catch (err: any) {
       setData(null);
@@ -44,6 +46,27 @@ function EmergencyTriageContent() {
       setLoading(false);
     }
   }, []);
+
+  async function scanFromPn512() {
+    setError(null);
+    try {
+      if (!nfc.connected) {
+        const ok = await nfc.connect();
+        if (!ok) return;
+      }
+      const info = await nfc.readCardInfo();
+      let keyA: string | undefined;
+      if (info.type === "MIFARE_1K") {
+        const keyRes = await api.getEmergencyReadKey(info.uid);
+        if (keyRes.keyA) keyA = keyRes.keyA;
+      }
+      const reply = await nfc.readCardToken(keyA);
+      setInputToken(reply.token);
+      await verify(reply.token, reply.uid);
+    } catch (err: any) {
+      setError(err?.message || "تعذرت قراءة البطاقة من قارئ PN512");
+    }
+  }
 
   useEffect(() => {
     if (initialToken.trim()) {
@@ -96,6 +119,21 @@ function EmergencyTriageContent() {
             <Search className="w-3.5 h-3.5" />
             قراءة الشريحة
           </button>
+          {nfc.supported && (
+            <button
+              type="button"
+              disabled={loading || nfc.busy || nfc.connecting}
+              onClick={() => void scanFromPn512()}
+              className="px-4 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+            >
+              {(nfc.busy || nfc.connecting) ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Radio className="w-3.5 h-3.5" />
+              )}
+              مسح من قارئ NFC
+            </button>
+          )}
         </form>
       </div>
 

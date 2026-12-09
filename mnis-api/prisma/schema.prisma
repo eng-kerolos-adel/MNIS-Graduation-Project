@@ -108,6 +108,7 @@ enum DocumentStatus {
 }
 
 enum NfcCardStatus {
+  PENDING
   ACTIVE
   REVOKED
   REPLACED
@@ -366,6 +367,9 @@ model NfcCard {
   id            String        @id @default(uuid())
   patientId     String
   tokenHash     String        @unique  // SHA-256 of the raw token printed on card
+  uidHash       String?                // Keyed HMAC blind index of physical card hardware UID
+  cardType      String?                // "MIFARE_1K" | "MIFARE_UL"
+  keyVersion    Int           @default(0) // 0 = Phase 1 default key, 1 = Phase 2 diversified key
   status        NfcCardStatus @default(ACTIVE)
   printedById   String?       // receptionist who printed it
   printedAt     DateTime      @default(now())
@@ -376,6 +380,7 @@ model NfcCard {
   patient Patient @relation(fields: [patientId], references: [id])
 
   @@index([patientId])
+  @@index([uidHash])
 }
 
 // ─────────────────────────────────────────────

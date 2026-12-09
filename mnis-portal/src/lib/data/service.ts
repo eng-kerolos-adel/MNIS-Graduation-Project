@@ -448,8 +448,76 @@ export const api = {
   dispatchStrategicDirective: (body: { governorate: string; severity: "ELEVATED" | "CRITICAL"; titleAr: string; titleEn: string; messageAr: string; messageEn: string }) =>
     post<Raw>("/analytics/strategic-directive", body),
 
-  /* ---------------- NEW: NFC Emergency Verification ---------------- */
-  verifyNfcCard: (token: string) => post<Raw>("/nfc-cards/verify", { token }),
+  /* ---------------- NEW: NFC Emergency Verification & Hardware Binding ---------------- */
+  verifyNfcCard: (token: string, uid?: string) =>
+    post<Raw>("/nfc-cards/verify", uid ? { token, uid } : { token }),
+  prepareHardwareNfcCard: (body: {
+    patientId: string;
+    uid: string;
+    cardType: "MIFARE_1K" | "MIFARE_UL";
+    replaceExisting?: boolean;
+  }) =>
+    post<{
+      cardId: string;
+      uid: string;
+      cardType: "MIFARE_1K" | "MIFARE_UL";
+      token: string;
+      keyVersion: number;
+      keyA?: string;
+      keyB?: string;
+    }>("/nfc-cards/hardware/prepare", body),
+  confirmHardwareNfcCard: (body: {
+    cardId: string;
+    uid: string;
+    verified: boolean;
+    locked?: boolean;
+  }) =>
+    post<{
+      cardId: string;
+      status: string;
+      patientId: string;
+      cardType: string | null;
+      keyVersion: number;
+      printedAt: string;
+    }>("/nfc-cards/hardware/confirm", body),
+  getHardwareReadKey: (uid: string) =>
+    post<{ keyVersion: number; cardType: string | null; keyA: string | null }>(
+      "/nfc-cards/hardware/read-key",
+      { uid },
+    ),
+  getEmergencyReadKey: (uid: string) =>
+    post<{ keyVersion: number; cardType: string | null; keyA: string | null }>(
+      "/nfc-cards/verify-key",
+      { uid },
+    ),
+  getHardwareUnlockKey: (uid: string) =>
+    post<{ uid: string; keyB: string }>("/nfc-cards/hardware/unlock-key", { uid }),
+  scanHardwareNfcCard: (body: {
+    uid: string;
+    token: string;
+    cardType?: string;
+  }) =>
+    post<{
+      verified: boolean;
+      uidMatched: boolean;
+      cardId: string;
+      cardType: string | null;
+      portalScope: string;
+      route: string;
+      scannedAt: string;
+      patient: {
+        id: string;
+        mti: string;
+        fullNameEn: string;
+        fullNameAr: string;
+        sex: string;
+        birthDate: string;
+        bloodType: string | null;
+        governorate: string | null;
+        insuranceActive: boolean;
+      };
+      roleSummary: Record<string, unknown>;
+    }>("/nfc-cards/scan", body),
   printNfcCard: (patientId: string) => post<{ cardId: string; token: string }>("/nfc-cards/print", { patientId }),
   replaceNfcCard: (patientId: string) => post<{ cardId: string; token: string }>("/nfc-cards/replace", { patientId }),
   getPatientNfcCards: (patientId: string) => request<Raw[]>(`/nfc-cards/patient/${patientId}`),

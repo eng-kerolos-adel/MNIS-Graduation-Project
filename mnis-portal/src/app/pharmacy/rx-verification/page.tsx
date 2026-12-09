@@ -1,13 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import Image from "next/image";
-import { ShieldCheck, CheckCircle2, XCircle, FlaskConical, AlertTriangle, Fingerprint } from "lucide-react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { ShieldCheck, CheckCircle2, XCircle, FlaskConical, AlertTriangle, Fingerprint, CreditCard } from "lucide-react";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
 import { useToast } from "@/lib/toast/ToastProvider";
 import { useApiError } from "@/lib/api/useApiError";
-import { api, rxCode } from "@/lib/data/service";
-import type { Prescription } from "@/types/domain";
+import { api, patientId, rxCode } from "@/lib/data/service";
+import type { NationalIdentity, Prescription } from "@/types/domain";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
@@ -23,12 +25,15 @@ const CHECKS = [
   { id: "signature", en: "Prescription is signed by the physician", ar: "الروشتة موقّعة من الطبيب" },
 ];
 
-export default function RxVerificationPage() {
+function RxVerificationInner() {
   const { locale, t } = useLocale();
   const { push } = useToast();
   const handleError = useApiError();
+  const searchParams = useSearchParams();
+  const urlPatientId = searchParams.get("patientId");
   const ar = locale === "ar";
   const [rx, setRx] = useState<Prescription[]>([]);
+  const [scannedPatient, setScannedPatient] = useState<NationalIdentity | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [checks, setChecks] = useState<Record<string, boolean>>({});
   const [reason, setReason] = useState("");
@@ -37,11 +42,21 @@ export default function RxVerificationPage() {
 
   const load = useCallback(async () => {
     try {
-      const list = (await api.getPrescriptions()).filter((r) => r.status === "signed");
+      const [list, pat] = await Promise.all([
+        api.getPrescriptions().then((all) => all.filter((r) => r.status === "signed")),
+        urlPatientId ? api.getPatient(urlPatientId).catch(() => null) : Promise.resolve(null),
+      ]);
       setRx(list);
-      setActiveId((cur) => (cur && list.some((r) => r.id === cur) ? cur : list[0]?.id ?? null));
+      setScannedPatient(pat);
+      setActiveId((cur) => {
+        if (urlPatientId) {
+          const match = list.find((r) => patientId(r.patient) === urlPatientId);
+          if (match) return match.id;
+        }
+        return cur && list.some((r) => r.id === cur) ? cur : list[0]?.id ?? null;
+      });
     } catch (e) { handleError(e); } finally { setLoaded(true); }
-  }, [handleError]);
+  }, [handleError, urlPatientId]);
   useEffect(() => { void load(); }, [load]);
 
   const active = rx.find((r) => r.id === activeId) ?? null;
@@ -57,9 +72,39 @@ export default function RxVerificationPage() {
     } catch (e) { handleError(e); await load(); } finally { setBusy(false); }
   }
 
+  const scannedPendingCount = urlPatientId
+    ? rx.filter((r) => patientId(r.patient) === urlPatientId).length
+    : 0;
+
   return (
     <div className="flex flex-col gap-5">
       <PageHeader icon={ShieldCheck} title={ar ? "التحقق من الروشتة قبل الصرف" : "Prescription verification"} badge={ar ? "بالانتظار" : "Pending"} />
+      {scannedPatient && (
+        <Card className="border-emerald-500/40 bg-emerald-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <CreditCard className="h-5 w-5 text-emerald-600 shrink-0" />
+            <div>
+              <p className="text-sm font-bold text-on-surface">
+                {ar ? `تم مسح بطاقة المواطن: ${pick(scannedPatient.fullName, locale)}` : `NFC Citizen Scanned: ${pick(scannedPatient.fullName, locale)}`}
+              </p>
+              <p className="text-xs text-on-surface-variant">
+                MTI: {scannedPatient.mti} •{" "}
+                {scannedPendingCount > 0
+                  ? (ar ? `توجد ${scannedPendingCount} روشتة بانتظار المراجعة` : `${scannedPendingCount} prescription(s) awaiting verification`)
+                  : (ar ? "لا توجد روشتات بانتظار المراجعة — راجع طابور الصرف للأدوية المعتمدة" : "No pending signed Rx — check Dispensing Queue for verified medications")}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {scannedPatient.allergies.map((a, i) => (
+              <Badge key={i} tone="error">{pick(a, locale)}</Badge>
+            ))}
+            <Link href="/pharmacy/dispensing-queue">
+              <Button size="sm" variant="outline">{ar ? "فتح طابور الصرف" : "Dispensing Queue"}</Button>
+            </Link>
+          </div>
+        </Card>
+      )}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         <Card>
           <CardHeader><CardTitle>{ar ? "بانتظار المراجعة" : "Pending review"} ({rx.length})</CardTitle></CardHeader>
@@ -133,5 +178,13 @@ export default function RxVerificationPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function RxVerificationPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-sm text-on-surface-variant">Loading...</div>}>
+      <RxVerificationInner />
+    </Suspense>
   );
 }

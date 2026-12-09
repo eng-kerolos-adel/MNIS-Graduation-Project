@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
   BadgeCheck,
+  CreditCard,
   Eye,
   HeartPulse,
   Hospital,
@@ -13,6 +14,7 @@ import {
   Menu,
   Pill,
   Plus,
+  Radio,
   ScanLine,
   Search,
   Siren,
@@ -25,6 +27,7 @@ import {
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
+import { useNfcReader } from "@/lib/nfc/NfcReaderProvider";
 import { useToast } from "@/lib/toast/ToastProvider";
 import { api, patientId } from "@/lib/data/service";
 import type { NationalIdentity } from "@/types/domain";
@@ -53,6 +56,7 @@ export function Header({
   const { t, locale } = useLocale();
   const { push } = useToast();
   const { user, logout } = useAuth();
+  const nfc = useNfcReader();
   const router = useRouter();
   const ar = locale === "ar";
   const role = user?.role ?? "";
@@ -73,6 +77,10 @@ export function Header({
   // Strict per-role visibility: Quick Medical File, Consult, and Queue ONLY for Physician Doctor!
   const isPhysicianDoctor = role === "DOCTOR" && !isClinicAst;
   const canEmergencyAlert = Boolean(user) && role !== "ADMIN";
+  const showNfcReader =
+    Boolean(user) &&
+    nfc.supported &&
+    ["DOCTOR", "PHARMACIST", "HOSPITAL_STAFF", "LAB_TECH", "RECEPTIONIST"].includes(role);
 
   const [query, setQuery] = useState("");
   const [openDropdown, setOpenDropdown] = useState(false);
@@ -479,6 +487,57 @@ export function Header({
         )}
 
         <div className="flex items-center gap-2 sm:gap-3">
+          {showNfcReader && (
+            nfc.connected ? (
+              <div className="hidden md:inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="font-mono">PN512 {nfc.fwVersion ?? ""}</span>
+                <button
+                  type="button"
+                  disabled={nfc.busy}
+                  onClick={() => void nfc.scanAndRoute()}
+                  className="ms-1 inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  title={ar ? "قراءة البطاقة الموضوعة على القارئ الآن" : "Scan card on reader now"}
+                >
+                  {nfc.busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <CreditCard className="h-3 w-3" />}
+                  {ar ? "مسح كارت" : "Scan"}
+                </button>
+                <button
+                  type="button"
+                  disabled={nfc.busy}
+                  onClick={() => void nfc.toggleAutoScan()}
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono transition ${
+                    nfc.autoScan
+                      ? "bg-primary text-on-primary"
+                      : "bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-high"
+                  }`}
+                  title={ar ? "تفعيل/إيقاف المسح التلقائي فور وضع الكارت" : "Toggle auto-scan on tap"}
+                >
+                  AUTO
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void nfc.disconnect()}
+                  className="rounded-full p-0.5 text-on-surface-variant hover:text-error"
+                  title={ar ? "فصل قارئ NFC" : "Disconnect NFC reader"}
+                  aria-label="Disconnect NFC reader"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={nfc.connecting}
+                onClick={() => void nfc.connect()}
+                className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-secondary/35 bg-secondary/10 px-2.5 py-1 text-[11px] font-bold text-secondary transition hover:bg-secondary/20 disabled:opacity-50"
+                title={ar ? "توصيل قارئ البطاقات الذكية عبر USB (Chrome/Edge)" : "Connect PN512 USB NFC reader"}
+              >
+                {nfc.connecting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Radio className="h-3.5 w-3.5" />}
+                <span>{ar ? "ربط قارئ NFC" : "Connect NFC"}</span>
+              </button>
+            )
+          )}
           <span className="hidden items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 lg:inline-flex">
             <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
             {ar ? "مزامنة حية" : "Live Sync"}

@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
-import { Siren, HeartPulse, Thermometer, Activity, Wind, Ambulance, Clock, RefreshCw, Plus, CheckCircle2 } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { Siren, HeartPulse, Thermometer, Activity, Wind, Ambulance, Clock, RefreshCw, Plus, CheckCircle2, CreditCard, AlertTriangle } from "lucide-react";
 import { useAutoRefresh } from "@/lib/hooks/useAutoRefresh";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
 import { useAuth } from "@/lib/auth/AuthProvider";
@@ -33,11 +34,13 @@ const STATUS_LABEL: Record<ERCase["status"], { en: string; ar: string }> = {
 const OPEN: ERCase["status"][] = ["triage", "in-treatment", "awaiting-bed"];
 const dash = (v: number | string | undefined, suffix = "") => (v === undefined || v === null || v === "" ? "—" : `${v}${suffix}`);
 
-export default function ErTriagePage() {
+function ErTriageInner() {
   const { locale, t } = useLocale();
   const { user: me } = useAuth();
   const { push } = useToast();
   const handleError = useApiError();
+  const searchParams = useSearchParams();
+  const urlPatientId = searchParams.get("patientId");
   const ar = locale === "ar";
   const [cases, setCases] = useState<ERCase[]>([]);
   const [beds, setBeds] = useState<Bed[]>([]);
@@ -71,11 +74,28 @@ export default function ErTriagePage() {
   useAutoRefresh(load, 15_000);
 
   useEffect(() => {
+    if (!urlPatientId) return;
+    api
+      .getPatient(urlPatientId)
+      .then((p) => {
+        setSelectedPat(p);
+        setPatients((prev) => (prev.some((x) => patientId(x) === patientId(p)) ? prev : [p, ...prev]));
+        setIntakeOpen(true);
+      })
+      .catch(() => {});
+  }, [urlPatientId]);
+
+  useEffect(() => {
     if (!intakeOpen) return;
     api
       .searchPatients(patQuery.trim())
       .then((res) => {
-        setPatients(res);
+        setPatients((prev) => {
+          if (selectedPat && !res.some((x) => patientId(x) === patientId(selectedPat))) {
+            return [selectedPat, ...res];
+          }
+          return res;
+        });
         if (!selectedPat && res[0]) setSelectedPat(res[0]);
       })
       .catch(() => {});
@@ -271,6 +291,35 @@ export default function ErTriagePage() {
         size="lg"
       >
         <div className="flex flex-col gap-3">
+          {selectedPat && (
+            <div className="rounded-xl border border-secondary/35 bg-secondary/10 p-3 text-xs space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-on-surface flex items-center gap-1.5">
+                  <CreditCard className="h-4 w-4 text-secondary" />
+                  {pick(selectedPat.fullName, locale)} ({selectedPat.mti})
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <Badge tone="error">{ar ? "الفصيلة" : "Blood"}: {selectedPat.bloodType || "—"}</Badge>
+                  {selectedPat.organDonor && <Badge tone="success">{ar ? "متبرع بالأعضاء" : "Organ Donor"}</Badge>}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-on-surface-variant">
+                {selectedPat.allergies.length > 0 && (
+                  <>
+                    <AlertTriangle className="h-3.5 w-3.5 text-error" />
+                    <span className="font-semibold text-error">{ar ? "حساسية:" : "Allergies:"}</span>
+                    {selectedPat.allergies.map((a, i) => <Badge key={i} tone="error">{pick(a, locale)}</Badge>)}
+                  </>
+                )}
+                {selectedPat.chronicConditions.length > 0 && (
+                  <>
+                    <span className="font-semibold ms-1">{ar ? "أمراض مزمنة:" : "Chronic:"}</span>
+                    {selectedPat.chronicConditions.map((c, i) => <Badge key={i} tone="warning">{pick(c, locale)}</Badge>)}
+                  </>
+                )}
+              </div>
+            </div>
+          )}
           <SearchInput
             value={patQuery}
             onChange={setPatQuery}
@@ -350,5 +399,13 @@ export default function ErTriagePage() {
         </div>
       </Modal>
     </div>
+  );
+}
+
+export default function ErTriagePage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-sm text-on-surface-variant">Loading...</div>}>
+      <ErTriageInner />
+    </Suspense>
   );
 }
