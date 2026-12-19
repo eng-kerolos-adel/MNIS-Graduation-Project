@@ -162,6 +162,12 @@ class _AccountSheet extends ConsumerWidget {
                       onTap: () =>
                           _popAndNavigate(context, AppRoutes.documents),
                     ),
+                    _Tile(
+                      icon: Icons.alt_route_rounded,
+                      label: isAr ? 'تحويلاتي الطبية' : 'My referrals',
+                      onTap: () =>
+                          _popAndNavigate(context, AppRoutes.referrals),
+                    ),
                     if (FirebaseRemoteConfigService
                         .instance.aiHealthAssistantEnabled)
                       _Tile(

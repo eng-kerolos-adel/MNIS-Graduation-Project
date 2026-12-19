@@ -455,6 +455,7 @@ export class AppointmentsService {
           diagnosisAr: old.diagnosisAr,
           icd10: old.icd10,
           isChronic: old.isChronic,
+          pharmacyId: old.pharmacyId,
           items: { create: old.items.map(({ id: _i, prescriptionId: _p, ...item }) => item) },
         },
         include: { items: true },

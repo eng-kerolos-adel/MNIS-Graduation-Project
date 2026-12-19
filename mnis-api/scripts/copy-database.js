@@ -7,6 +7,11 @@
  * Steps: (1) create the schema on the target with the project's migrations, (2) refuse to
  * continue if the target already holds data, (3) copy tables parent-first in batches,
  * (4) compare the row count of every table. Use the DIRECT (non "-pooler") URLs.
+ *
+ * All reads happen inside one REPEATABLE READ transaction, i.e. a frozen snapshot of the
+ * source taken when the copy starts: the copy is consistent even if the old system is still
+ * receiving traffic. Anything written to the old database after that moment is NOT copied,
+ * so stop using the system (or switch it to the new database) right after the copy.
  */
 const { execSync } = require('child_process');
 const path = require('path');
@@ -44,9 +49,24 @@ async function main() {
     env: { ...process.env, DATABASE_URL: to, DIRECT_URL: to },
   });
 
-  const src = new PrismaClient({ datasources: { db: { url: from } } });
+  const srcClient = new PrismaClient({ datasources: { db: { url: from } } });
   const dst = new PrismaClient({ datasources: { db: { url: to } } });
   try {
+    await srcClient.$transaction((src) => copyAll(src, dst), {
+      isolationLevel: 'RepeatableRead',
+      maxWait: 60_000,
+      timeout: 60 * 60_000,
+    });
+  } finally {
+    await srcClient.$disconnect();
+    await dst.$disconnect();
+  }
+}
+
+async function copyAll(src, dst) {
+  const [{ at }] = await src.$queryRawUnsafe(`SELECT now()::text AS at`);
+  console.log(`Snapshot of the source taken at ${at}`);
+  {
     const tables = (
       await src.$queryRawUnsafe(
         `SELECT tablename AS name FROM pg_tables
@@ -71,7 +91,8 @@ async function main() {
     const pending = new Set(tables);
     while (pending.size) {
       const ready = [...pending].filter((t) => [...deps.get(t)].every((p) => !pending.has(p)));
-      if (!ready.length) throw new Error(`Circular foreign keys between: ${[...pending].join(', ')}`);
+      if (!ready.length)
+        throw new Error(`Circular foreign keys between: ${[...pending].join(', ')}`);
       for (const t of ready) {
         order.push(t);
         pending.delete(t);
@@ -121,9 +142,7 @@ async function main() {
     }
     if (!ok) throw new Error('Row counts differ: do not switch to the new database yet.');
     console.log('  All tables match. The new database is ready.');
-  } finally {
-    await src.$disconnect();
-    await dst.$disconnect();
+    console.log(`  (Contains everything up to ${at}; switch the system over now.)`);
   }
 }
 

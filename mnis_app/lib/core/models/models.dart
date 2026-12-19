@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+import 'facility_models.dart';
+
+export 'facility_models.dart';
+
 /// A string that exists in both languages, exactly as most fields come back
 /// from the MNIS API (`xxxEn` / `xxxAr` pairs).
 class Bilingual {
@@ -274,6 +278,8 @@ class PrescriptionModel {
   final List<PrescriptionItem> items;
   final Bilingual? physicianName;
   final Bilingual? physicianSpeciality;
+  /// Pharmacy that will dispense it; the citizen may change it until dispensing.
+  final FacilityModel? pharmacy;
 
   const PrescriptionModel({
     required this.id,
@@ -286,9 +292,14 @@ class PrescriptionModel {
     required this.items,
     this.physicianName,
     this.physicianSpeciality,
+    this.pharmacy,
   });
 
   bool get canRequestRenewal => status == RxStatus.dispensed;
+
+  /// The pharmacy can be changed until the prescription is dispensed.
+  bool get canChangePharmacy =>
+      status == RxStatus.signed || status == RxStatus.verified;
 
   factory PrescriptionModel.fromJson(Map<String, dynamic> j) =>
       PrescriptionModel(
@@ -316,6 +327,10 @@ class PrescriptionModel {
                 'en': (j['physician'] as Map)['specialityEn'],
                 'ar': (j['physician'] as Map)['specialityAr'],
               })
+            : null,
+        pharmacy: j['pharmacy'] is Map
+            ? FacilityModel.fromJson(
+                (j['pharmacy'] as Map).cast<String, dynamic>())
             : null,
       );
 }

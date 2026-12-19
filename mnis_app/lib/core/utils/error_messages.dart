@@ -16,6 +16,22 @@ String friendlyError(Object error, {required bool isAr}) {
       ar: 'الرقم القومي أو كلمة المرور غير صحيحة',
       en: 'Incorrect national ID or password',
     ),
+    'CONSENT_CANNOT_WITHDRAW': (
+      ar: 'لا يمكن سحب الموافقة بعد بدء تنفيذ التحويل',
+      en: 'Consent can\'t be withdrawn once the referral is being carried out',
+    ),
+    'CONSENT_ALREADY_WITHDRAWN': (
+      ar: 'تم سحب الموافقة بالفعل',
+      en: 'Consent was already withdrawn',
+    ),
+    'RX_PHARMACY_LOCKED': (
+      ar: 'لا يمكن تغيير الصيدلية بعد صرف الروشتة',
+      en: 'The pharmacy can\'t be changed at this stage',
+    ),
+    'FACILITY_NOT_AVAILABLE': (
+      ar: 'هذه المنشأة غير متاحة حالياً',
+      en: 'This facility is not available',
+    ),
     'PASSWORD_CHANGE_REQUIRED': (
       ar: 'يجب تغيير كلمة المرور المؤقتة أولاً',
       en: 'You must change your temporary password first',

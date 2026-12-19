@@ -35,7 +35,8 @@ import {
 import { useLocale } from "@/lib/i18n/LocaleProvider";
 import { useToast } from "@/lib/toast/ToastProvider";
 import { useApiError } from "@/lib/api/useApiError";
-import { api, patientId, rxCode } from "@/lib/data/service";
+import { api, patientId, rxCode, FACILITY_TYPES_FOR_TARGET, type FacilityInfo, type ReferralTarget } from "@/lib/data/service";
+import { ConsentCheckbox, DepartmentPicker, FacilityPicker } from "@/components/facilities/FacilityPicker";
 import type { LabSample, Medication, NationalIdentity, PatientDocument, Prescription, QueueTicket } from "@/types/domain";
 import {
   searchMedicationsLiveWithMeta,
@@ -88,7 +89,11 @@ export default function ConsultationPage() {
   const [shareCode, setShareCode] = useState("");
   const [redeemingShare, setRedeemingShare] = useState(false);
 
-  const [refTarget, setRefTarget] = useState("HOSPITAL");
+  const [refTarget, setRefTarget] = useState<ReferralTarget>("HOSPITAL");
+  const [refFacility, setRefFacility] = useState<FacilityInfo | null>(null);
+  const [refDepartmentId, setRefDepartmentId] = useState("");
+  const [refConsent, setRefConsent] = useState(false);
+  const [rxPharmacy, setRxPharmacy] = useState<FacilityInfo | null>(null);
   const [refUrgency, setRefUrgency] = useState("ROUTINE");
   const [refReason, setRefReason] = useState("");
   const [labPanel, setLabPanel] = useState("Complete Blood Count (CBC)");
@@ -392,20 +397,22 @@ export default function ConsultationPage() {
   }
 
   async function createReferral() {
-    if (!patient) return;
-    const chosenHospital = hospitalsList.find((h) => h.id === targetHospitalId);
-    const chosenLab = labsList.find((l) => l.id === targetLabId);
+    if (!patient || !refFacility || !refConsent) return;
     setBusy(true);
     try {
       await api.createReferral({
         patientId: patientId(patient),
         targetType: refTarget,
         urgency: refUrgency,
-        departmentEn: refTarget === "HOSPITAL" ? chosenHospital?.nameEn : refTarget === "LAB" ? chosenLab?.nameEn : undefined,
-        departmentAr: refTarget === "HOSPITAL" ? chosenHospital?.nameAr : refTarget === "LAB" ? chosenLab?.nameAr : undefined,
+        targetFacilityId: refFacility.id,
+        targetDepartmentId: refDepartmentId || undefined,
+        patientConsent: refConsent,
         clinicalNoteEn: refReason,
         clinicalNoteAr: refReason,
       });
+      setRefFacility(null);
+      setRefDepartmentId("");
+      setRefConsent(false);
       push(
         "success",
         ar ? "تم الإرسال" : "Sent",
@@ -430,6 +437,7 @@ export default function ConsultationPage() {
         diagnosisAr: dxAr.trim() || dxEn.trim(),
         icd10: icd.trim() || undefined,
         isChronic: isChronicRx,
+        pharmacyId: rxPharmacy?.id,
         items: meds.map((m) => ({
           nameEn: m.name.en,
           nameAr: m.name.ar,
@@ -536,7 +544,7 @@ export default function ConsultationPage() {
 
   if (loading) return <p className="p-10 text-center text-sm text-on-surface-variant">{t("common.loading")}</p>;
 
-  const canSign = !!patient && meds.length > 0 && (dxEn.trim().length >= 2 || dxAr.trim().length >= 2) && !signedCode;
+  const canSign = !!patient && meds.length > 0 && (dxEn.trim().length >= 2 || dxAr.trim().length >= 2) && !!rxPharmacy && !signedCode;
 
   return (
     <div className="flex flex-col gap-5">
@@ -1105,6 +1113,15 @@ export default function ConsultationPage() {
             </Button>
           </div>
         )}
+        {!signedCode && (
+          <FacilityPicker
+            types={["PHARMACY"]}
+            value={rxPharmacy?.id ?? ""}
+            onChange={setRxPharmacy}
+            label={ar ? "الصيدلية التي ستصرف الروشتة (يمكن للمريض تغييرها من التطبيق)" : "Dispensing pharmacy (the patient can change it in the app)"}
+            required
+          />
+        )}
         <Button size="lg" loading={busy} disabled={!canSign} icon={<Save className="h-5 w-5" />} onClick={signAndSend}>
           {signedCode ? t("common.saved") : ar ? "توقيع وإرسال للصيدلية" : "Sign & send to pharmacy"}
         </Button>
@@ -1150,7 +1167,15 @@ export default function ConsultationPage() {
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             <div className="flex gap-2">
-              <select className={input} value={refTarget} onChange={(e) => setRefTarget(e.target.value)}>
+              <select
+                className={input}
+                value={refTarget}
+                onChange={(e) => {
+                  setRefTarget(e.target.value as ReferralTarget);
+                  setRefFacility(null);
+                  setRefDepartmentId("");
+                }}
+              >
                 <option value="HOSPITAL">{ar ? "مستشفى / طوارئ" : "Hospital / ER"}</option>
                 <option value="LAB">{ar ? "معمل مركزي" : "Central Lab"}</option>
                 <option value="PHARMACY">{ar ? "صيدلية" : "Pharmacy"}</option>
@@ -1160,23 +1185,17 @@ export default function ConsultationPage() {
                 <option value="CRITICAL">{ar ? "طوارئ حرجة (Critical)" : "Critical"}</option>
               </select>
             </div>
-            {refTarget === "HOSPITAL" && hospitalsList.length > 0 && (
-              <select className={input} value={targetHospitalId} onChange={(e) => setTargetHospitalId(e.target.value)}>
-                {hospitalsList.map((h) => (
-                  <option key={h.id} value={h.id}>
-                    {ar ? `المستشفى: ${h.nameAr}` : `Hospital: ${h.nameEn}`}
-                  </option>
-                ))}
-              </select>
-            )}
-            {refTarget === "LAB" && labsList.length > 0 && (
-              <select className={input} value={targetLabId} onChange={(e) => setTargetLabId(e.target.value)}>
-                {labsList.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {ar ? `المعمل: ${l.nameAr}` : `Lab: ${l.nameEn}`}
-                  </option>
-                ))}
-              </select>
+            <FacilityPicker
+              types={FACILITY_TYPES_FOR_TARGET[refTarget]}
+              value={refFacility?.id ?? ""}
+              onChange={(f) => {
+                setRefFacility(f);
+                setRefDepartmentId("");
+              }}
+              required
+            />
+            {refTarget === "HOSPITAL" && (
+              <DepartmentPicker facility={refFacility} value={refDepartmentId} onChange={setRefDepartmentId} />
             )}
             <input
               className={input}
@@ -1184,7 +1203,12 @@ export default function ConsultationPage() {
               value={refReason}
               onChange={(e) => setRefReason(e.target.value)}
             />
-            <Button onClick={createReferral} disabled={!refReason || busy || !patient}>
+            <ConsentCheckbox
+              checked={refConsent}
+              onChange={setRefConsent}
+              facilityName={refFacility ? (ar ? refFacility.nameAr : refFacility.nameEn) : undefined}
+            />
+            <Button onClick={createReferral} disabled={!refReason || busy || !patient || !refFacility || !refConsent}>
               {ar ? "إرسال إحالة" : "Send Referral"}
             </Button>
           </CardContent>

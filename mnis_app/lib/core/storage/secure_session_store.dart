@@ -25,7 +25,12 @@ class SecureSessionStore {
   static const _kLastLoginNationalId = 'mnis.lastLoginNationalId';
   static const _kLastLoginPassword = 'mnis.lastLoginPassword';
   static const _kOfflinePrefix = 'mnis.offline.';
-  static const offlineCacheNames = ['prescriptions', 'labResults', 'appointments'];
+  static const offlineCacheNames = [
+    'prescriptions',
+    'labResults',
+    'appointments',
+    'referrals',
+  ];
 
   Future<String?> readRefreshToken() => _storage.read(key: _kRefreshToken);
   Future<void> writeRefreshToken(String token) =>

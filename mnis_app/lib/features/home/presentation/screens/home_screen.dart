@@ -619,6 +619,12 @@ class _QuickAccessGrid extends StatelessWidget {
       (icon: Icons.event_available_rounded, label: l.appointmentsMenu, route: AppRoutes.appointments, color: AppColors.primary),
       (icon: Icons.qr_code_rounded, label: l.shareWithDoctor, route: AppRoutes.shareRecord, color: AppColors.secondary),
       (icon: Icons.upload_file_rounded, label: l.myDocuments, route: AppRoutes.documents, color: AppColors.tertiary),
+      (
+        icon: Icons.alt_route_rounded,
+        label: Localizations.localeOf(context).languageCode == 'ar' ? 'تحويلاتي' : 'My referrals',
+        route: AppRoutes.referrals,
+        color: AppColors.primary,
+      ),
       (icon: Icons.emergency_rounded, label: l.navQr, route: AppRoutes.emergencyQr, color: Colors.redAccent),
     ];
     return GridView.count(

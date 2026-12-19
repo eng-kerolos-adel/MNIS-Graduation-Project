@@ -17,8 +17,8 @@ export class PatientsController {
   }
   @Get('documents/:docId/file')
   @Roles(Role.DOCTOR, Role.LAB_TECH, Role.HOSPITAL_STAFF)
-  getDocumentFile(@Param('docId', ParseUUIDPipe) docId: string) {
-    return this.svc.getDocumentFile(docId);
+  getDocumentFile(@Param('docId', ParseUUIDPipe) docId: string, @CurrentUser() u: AuthUser) {
+    return this.svc.getDocumentFile(docId, u);
   }
   @Patch('documents/:docId/review') @Roles(Role.DOCTOR) reviewDocument(
     @Param('docId', ParseUUIDPipe) docId: string,
@@ -28,8 +28,9 @@ export class PatientsController {
   }
   @Get(':id/documents') @Roles(Role.DOCTOR, Role.LAB_TECH, Role.HOSPITAL_STAFF) listDocuments(
     @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() u: AuthUser,
   ) {
-    return this.svc.listDocuments(id);
+    return this.svc.listDocuments(id, u);
   }
   @Get(':id') get(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) {
     return this.svc.get(id, u.role);

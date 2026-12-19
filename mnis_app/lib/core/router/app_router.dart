@@ -18,6 +18,7 @@ import '../../features/appointments/presentation/screens/appointments_screen.dar
 import '../../features/share_record/presentation/screens/share_record_screen.dart';
 import '../../features/app_lock/presentation/screens/app_lock_screen.dart';
 import '../../features/documents/presentation/screens/documents_screen.dart';
+import '../../features/referrals/presentation/screens/referrals_screen.dart';
 import '../../features/notifications/presentation/screens/notifications_screen.dart';
 
 abstract class AppRoutes {
@@ -36,6 +37,7 @@ abstract class AppRoutes {
   static const shareRecord = '/share-record';
   static const appLock = '/app-lock';
   static const documents = '/documents';
+  static const referrals = '/referrals';
   static const notifications = '/notifications';
   static const verifyPhone = '/verify-phone';
 
@@ -152,6 +154,13 @@ final routerProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => _slideTransition(
           key: state.pageKey,
           child: const DocumentsScreen(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.referrals,
+        pageBuilder: (context, state) => _slideTransition(
+          key: state.pageKey,
+          child: const ReferralsScreen(),
         ),
       ),
       GoRoute(

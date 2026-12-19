@@ -71,6 +71,7 @@ export const portalNav: Record<PortalKey, NavItem[]> = {
   ],
   admin: [
     { href: "/admin/users", icon: UsersRound, labelKey: "nav.admin.users", live: true },
+    { href: "/admin/facilities", icon: Building2, labelKey: "nav.admin.facilities", live: true },
   ],
 };
 

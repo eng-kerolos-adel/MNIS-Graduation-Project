@@ -50,8 +50,9 @@ export class LabController {
   @Patch(':id/status') @Roles(Role.LAB_TECH) setStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: SampleStatusDto,
+    @CurrentUser() u: AuthUser,
   ) {
-    return this.svc.setStatus(id, dto);
+    return this.svc.setStatus(id, dto, u);
   }
   @Post(':id/results') @Roles(Role.LAB_TECH) enter(
     @Param('id', ParseUUIDPipe) id: string,

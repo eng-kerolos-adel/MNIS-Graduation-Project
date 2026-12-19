@@ -618,6 +618,10 @@ class _PrescriptionCardState extends ConsumerState<_PrescriptionCard> {
                     ],
                   ),
                 ],
+                if (rx.pharmacy != null || rx.canChangePharmacy) ...[
+                  const SizedBox(height: 8),
+                  _PharmacyRow(rx: rx, isAr: isAr),
+                ],
                 const SizedBox(height: 12),
                 Row(
                   children: [
@@ -850,6 +854,157 @@ class _PrescriptionCardState extends ConsumerState<_PrescriptionCard> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Shows where the prescription will be dispensed and lets the citizen pick another pharmacy
+/// until it is dispensed (only the chosen pharmacy can dispense it).
+class _PharmacyRow extends ConsumerStatefulWidget {
+  final PrescriptionModel rx;
+  final bool isAr;
+  const _PharmacyRow({required this.rx, required this.isAr});
+
+  @override
+  ConsumerState<_PharmacyRow> createState() => _PharmacyRowState();
+}
+
+class _PharmacyRowState extends ConsumerState<_PharmacyRow> {
+  bool _busy = false;
+
+  Future<void> _change() async {
+    final isAr = widget.isAr;
+    final chosen = await showModalBottomSheet<FacilityModel>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _PharmacyPickerSheet(isAr: isAr, currentId: widget.rx.pharmacy?.id),
+    );
+    if (chosen == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await ref.read(repositoryProvider).changePrescriptionPharmacy(widget.rx.id, chosen.id);
+      ref.invalidate(prescriptionsProvider);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(isAr
+                ? 'تم نقل الروشتة إلى ${chosen.name.ar}'
+                : 'Prescription moved to ${chosen.name.en}')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(friendlyError(e, isAr: isAr))));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isAr = widget.isAr;
+    final p = widget.rx.pharmacy;
+    return Row(
+      children: [
+        Icon(Icons.local_pharmacy_rounded, size: 14, color: cs.tertiary),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            p == null
+                ? (isAr ? 'أي صيدلية' : 'Any pharmacy')
+                : '${isAr ? p.name.ar : p.name.en}${p.city != null ? ' — ${p.city}' : ''}',
+            style: AppTypography.labelSm.copyWith(color: cs.onSurfaceVariant),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        if (widget.rx.canChangePharmacy)
+          TextButton(
+            onPressed: _busy ? null : _change,
+            child: _busy
+                ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                : Text(isAr ? 'تغيير الصيدلية' : 'Change'),
+          ),
+      ],
+    );
+  }
+}
+
+class _PharmacyPickerSheet extends ConsumerStatefulWidget {
+  final bool isAr;
+  final String? currentId;
+  const _PharmacyPickerSheet({required this.isAr, this.currentId});
+
+  @override
+  ConsumerState<_PharmacyPickerSheet> createState() => _PharmacyPickerSheetState();
+}
+
+class _PharmacyPickerSheetState extends ConsumerState<_PharmacyPickerSheet> {
+  String _q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isAr = widget.isAr;
+    final async = ref.watch(pharmaciesProvider);
+    return Directionality(
+      textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.75,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(isAr ? 'اختر الصيدلية' : 'Choose a pharmacy',
+                  style: AppTypography.bodyMd.copyWith(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              TextField(
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  hintText: isAr ? 'ابحث بالاسم أو المدينة' : 'Search by name or city',
+                ),
+                onChanged: (v) => setState(() => _q = v.trim().toLowerCase()),
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: async.when(
+                  loading: () => const Center(child: CircularProgressIndicator()),
+                  error: (e, _) => Center(child: Text(friendlyError(e, isAr: isAr))),
+                  data: (list) {
+                    final shown = list
+                        .where((f) =>
+                            _q.isEmpty ||
+                            f.name.ar.toLowerCase().contains(_q) ||
+                            f.name.en.toLowerCase().contains(_q) ||
+                            (f.city ?? '').toLowerCase().contains(_q))
+                        .toList();
+                    if (shown.isEmpty) {
+                      return Center(child: Text(isAr ? 'لا توجد صيدليات' : 'No pharmacies'));
+                    }
+                    return ListView.separated(
+                      itemCount: shown.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (context, i) {
+                        final f = shown[i];
+                        final current = f.id == widget.currentId;
+                        return ListTile(
+                          leading: Icon(Icons.local_pharmacy_rounded, color: cs.tertiary),
+                          title: Text(isAr ? f.name.ar : f.name.en),
+                          subtitle: f.place(isAr).isEmpty ? null : Text(f.place(isAr)),
+                          trailing: current ? Icon(Icons.check_circle_rounded, color: cs.primary) : null,
+                          onTap: current ? null : () => Navigator.pop(context, f),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

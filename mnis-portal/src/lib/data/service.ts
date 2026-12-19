@@ -11,6 +11,20 @@ import type {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Raw = Record<string, any>;
 
+export type FacilityType = "HOSPITAL" | "CLINIC" | "PHARMACY" | "LAB" | "RADIOLOGY";
+export type ReferralTarget = "HOSPITAL" | "LAB" | "PHARMACY";
+export interface FacilityDepartment { id: string; nameEn: string; nameAr: string; isActive?: boolean }
+export interface FacilityInfo {
+  id: string; type: FacilityType; nameEn: string; nameAr: string;
+  governorate: string | null; city: string | null; district: string | null;
+  addressEn: string | null; addressAr: string | null; latitude: number | null; longitude: number | null;
+  phone: string | null; isActive: boolean; departments: FacilityDepartment[]; _count?: { staff: number };
+}
+/** Facility types that can receive each kind of referral. */
+export const FACILITY_TYPES_FOR_TARGET: Record<ReferralTarget, FacilityType[]> = {
+  HOSPITAL: ["HOSPITAL"], LAB: ["LAB", "RADIOLOGY"], PHARMACY: ["PHARMACY"],
+};
+
 const b = (en?: string | null, ar?: string | null): Bilingual => ({ en: en ?? ar ?? "", ar: ar ?? en ?? "" });
 const kebab = (s: string) => s.toLowerCase().replace(/_/g, "-");
 const upper = (s: string) => s.toUpperCase().replace(/-/g, "_");
@@ -176,7 +190,7 @@ export const api = {
   getPrescriptions: async (patientId?: string) =>
     (await request<Raw[]>(`/prescriptions${patientId ? `?patientId=${encodeURIComponent(patientId)}` : ""}`)).map(mapRx),
   createAndSignPrescription: async (body: {
-    patientId: string; diagnosisEn: string; diagnosisAr: string; icd10?: string; isChronic?: boolean;
+    patientId: string; diagnosisEn: string; diagnosisAr: string; icd10?: string; isChronic?: boolean; pharmacyId?: string;
     items: { nameEn: string; nameAr: string; form?: string; dose: string; frequencyEn: string; frequencyAr: string; durationDays: number; quantity: number; substitutionAllowed?: boolean; isChronic?: boolean; monthlyAllowance?: number }[];
   }) => {
     const created = await post<Raw>("/prescriptions", body);
@@ -402,10 +416,34 @@ export const api = {
 
   /* ---------------- NEW: Referrals ---------------- */
   getReferrals: () => request<Raw[]>("/referrals"),
-  createReferral: (body: any) => post<Raw>("/referrals", body),
-  actOnReferral: (id: string, status: string, responseNoteEn?: string, responseNoteAr?: string) => 
-    patch<Raw>(`/referrals/${id}/status`, { status, responseNoteEn, responseNoteAr }),
+  createReferral: (body: {
+    patientId: string; targetType: ReferralTarget; targetFacilityId: string; targetDepartmentId?: string;
+    patientConsent: boolean; urgency: string; clinicalNoteEn?: string; clinicalNoteAr?: string;
+    testPanel?: string; medicationEn?: string; medicationAr?: string; departmentEn?: string; departmentAr?: string;
+  }) => post<Raw>("/referrals", body),
+  actOnReferral: (
+    id: string,
+    status: "ACCEPTED" | "REJECTED" | "IN_PROGRESS" | "COMPLETED",
+    extra: { responseNoteEn?: string; responseNoteAr?: string; resultSummaryEn?: string; resultSummaryAr?: string } = {}
+  ) => patch<Raw>(`/referrals/${id}/status`, { status, ...extra }),
   cancelReferral: (id: string) => request<Raw>(`/referrals/${id}`, { method: "DELETE" }),
+  getReferralPatientFile: (id: string) => request<Raw>(`/referrals/${id}/patient-file`),
+
+  /* ---------------- facilities ---------------- */
+  listFacilityDirectory: (q: { type?: FacilityType; governorate?: string; q?: string; includeInactive?: boolean } = {}) => {
+    const qs = new URLSearchParams();
+    if (q.type) qs.set("type", q.type);
+    if (q.governorate) qs.set("governorate", q.governorate);
+    if (q.q) qs.set("q", q.q);
+    if (q.includeInactive) qs.set("includeInactive", "true");
+    const s = qs.toString();
+    return request<FacilityInfo[]>(`/facilities${s ? `?${s}` : ""}`);
+  },
+  getMyFacility: () => request<FacilityInfo | null>("/facilities/mine"),
+  createFacility: (body: Partial<FacilityInfo> & { type: FacilityType; nameEn: string; nameAr: string }) => post<FacilityInfo>("/facilities", body),
+  updateFacility: (id: string, body: Partial<Omit<FacilityInfo, "id" | "type" | "departments">>) => patch<FacilityInfo>(`/facilities/${id}`, body),
+  addFacilityDepartment: (facilityId: string, body: { nameEn: string; nameAr: string }) => post<FacilityDepartment>(`/facilities/${facilityId}/departments`, body),
+  updateFacilityDepartment: (id: string, body: { nameEn?: string; nameAr?: string; isActive?: boolean }) => patch<FacilityDepartment>(`/facilities/departments/${id}`, body),
 
   /* ---------------- NEW: Advanced Lab ---------------- */
   orderLabSample: (body: { patientId: string; panelEn: string; panelAr: string; sampleTypeEn: string; sampleTypeAr: string; priority?: "ROUTINE" | "URGENT" | "STAT"; targetLabUserId?: string }) => post<Raw>("/lab/samples", body),

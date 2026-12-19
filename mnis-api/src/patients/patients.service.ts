@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { NotifType, Prisma, Role, Sex } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import {
@@ -20,6 +20,8 @@ import {
 } from '../common/phone.util';
 import { PATIENT_PUBLIC_SELECT } from './patient.select';
 import { NotificationsService } from '../notifications/notifications.service';
+import { AuthUser } from '../common/decorators';
+import { hasConsentedOpenReferral } from '../referrals/referrals.service';
 
 export class CreatePatientDto {
   @Matches(/^\d{14}$/, { message: 'nationalId must be 14 digits' }) nationalId: string;
@@ -131,7 +133,37 @@ export class PatientsService {
     }
   }
 
-  listDocuments(patientId: string) {
+  /**
+   * Doctors may open a patient's uploaded documents. Lab and hospital staff only through an open
+   * referral to their facility that the patient consented to — or, for hospitals, while the
+   * patient is in their emergency department (emergency care must never wait on paperwork).
+   */
+  private async assertDocumentAccess(patientId: string, u: AuthUser) {
+    if (u.role === Role.DOCTOR) return;
+    if (await hasConsentedOpenReferral(this.prisma, patientId, u.facilityId)) return;
+    if (u.role === Role.HOSPITAL_STAFF && u.facilityId) {
+      // Emergency access only for a patient in *this* hospital's ER (cases carry the hospital name).
+      const hospital = await this.prisma.facility.findUnique({
+        where: { id: u.facilityId },
+        select: { nameEn: true },
+      });
+      const inEr = hospital
+        ? await this.prisma.erCase.findFirst({
+            where: {
+              patientId,
+              status: { in: ['TRIAGE', 'IN_TREATMENT', 'AWAITING_BED', 'ADMITTED'] },
+              areaEn: { contains: hospital.nameEn, mode: 'insensitive' },
+            },
+            select: { id: true },
+          })
+        : null;
+      if (inEr) return;
+    }
+    throw new ForbiddenException('PATIENT_CONSENT_REQUIRED');
+  }
+
+  async listDocuments(patientId: string, u: AuthUser) {
+    await this.assertDocumentAccess(patientId, u);
     return this.prisma.document.findMany({
       where: { patientId },
       orderBy: { createdAt: 'desc' },
@@ -149,9 +181,10 @@ export class PatientsService {
     });
   }
 
-  async getDocumentFile(docId: string) {
+  async getDocumentFile(docId: string, u: AuthUser) {
     const doc = await this.prisma.document.findUnique({ where: { id: docId } });
     if (!doc) throw new NotFoundException('DOCUMENT_NOT_FOUND');
+    await this.assertDocumentAccess(doc.patientId, u);
     return {
       id: doc.id,
       patientId: doc.patientId,

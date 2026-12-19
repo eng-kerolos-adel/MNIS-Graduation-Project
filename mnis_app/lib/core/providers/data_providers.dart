@@ -122,6 +122,23 @@ final geoLabsProvider = FutureProvider.autoDispose
       );
 });
 
+final referralsProvider =
+    FutureProvider.autoDispose<List<ReferralModel>>((ref) async {
+  ref.watch(_uidProvider);
+  final list = await ref.watch(repositoryProvider).referrals();
+  ref.keepAlive();
+  return list;
+});
+
+/// Active pharmacies for the "change pharmacy" picker.
+final pharmaciesProvider =
+    FutureProvider.autoDispose<List<FacilityModel>>((ref) async {
+  ref.watch(_uidProvider);
+  final list = await ref.watch(repositoryProvider).facilities(type: 'PHARMACY');
+  ref.keepAlive();
+  return list;
+});
+
 final documentsProvider = FutureProvider.autoDispose<List<DocumentModel>>((ref) async {
   ref.watch(_uidProvider);
   final list = await ref.watch(repositoryProvider).documents();

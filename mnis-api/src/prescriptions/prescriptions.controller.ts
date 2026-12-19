@@ -1,9 +1,9 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import { Audit, AuthUser, CurrentUser, Roles } from '../common/decorators';
 import { PrescriptionsService } from './prescriptions.service';
-import { CreateRxDto, RejectDto, RxQueryDto } from './dto/prescriptions.dto';
+import { ChangePharmacyDto, CreateRxDto, RejectDto, RxQueryDto } from './dto/prescriptions.dto';
 
 @ApiTags('prescriptions')
 @ApiBearerAuth()
@@ -37,6 +37,14 @@ export class PrescriptionsController {
     @CurrentUser() u: AuthUser,
   ) {
     return this.svc.dispense(id, u);
+  }
+  /** Citizen picks a different pharmacy for their prescription (before it is dispensed). */
+  @Patch(':id/pharmacy') @Roles(Role.PATIENT) changePharmacy(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ChangePharmacyDto,
+    @CurrentUser() u: AuthUser,
+  ) {
+    return this.svc.changePharmacy(id, dto.pharmacyId, u);
   }
   @Post(':id/reject') @Roles(Role.PHARMACIST) reject(
     @Param('id', ParseUUIDPipe) id: string,

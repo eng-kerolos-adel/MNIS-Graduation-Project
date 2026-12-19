@@ -160,6 +160,30 @@ class MnisRepository {
   }
 
   // ── Citizen-uploaded documents ──────────────────────────────────────────
+  // ── Facilities, referrals & pharmacy choice ────────────────────────────
+  Future<List<FacilityModel>> facilities({String? type, String? q}) async {
+    final qs = <String, String>{
+      if (type != null) 'type': type,
+      if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
+    };
+    final query = qs.isEmpty ? '' : '?${Uri(queryParameters: qs).query}';
+    return (await _api.get('/facilities$query', _asList))
+        .map(FacilityModel.fromJson)
+        .toList();
+  }
+
+  Future<List<ReferralModel>> referrals() async =>
+      (await _offlineList('/referrals/mine', 'referrals'))
+          .map(ReferralModel.fromJson)
+          .toList();
+
+  Future<void> withdrawReferralConsent(String id) =>
+      _api.post('/referrals/$id/withdraw-consent', const {}, (_) {});
+
+  Future<void> changePrescriptionPharmacy(String id, String pharmacyId) =>
+      _api.patch('/prescriptions/$id/pharmacy', {'pharmacyId': pharmacyId},
+          (_) {});
+
   Future<List<DocumentModel>> documents() async =>
       (await _api.get('/me/documents', _asList)).map(DocumentModel.fromJson).toList();
 

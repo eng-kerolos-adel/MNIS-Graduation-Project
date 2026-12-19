@@ -19,6 +19,7 @@ export const SELECT = {
   specialityAr: true,
   facilityEn: true,
   facilityAr: true,
+  facilityId: true,
   governorate: true,
   city: true,
   district: true,

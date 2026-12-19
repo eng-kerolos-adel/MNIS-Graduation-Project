@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { AddressChangeStatus, NotifType, Role, Prisma } from '@prisma/client';
+import { AddressChangeStatus, FacilityType, NotifType, Role, Prisma } from '@prisma/client';
+import { FacilitiesService, facilityTypeForStaff } from '../facilities/facilities.service';
 import * as argon2 from 'argon2';
 import { AuthStateCache } from '../common/auth-state-cache';
 import { AuthAuditService } from '../common/auth-audit.service';
@@ -26,6 +27,7 @@ export class AdminService {
     private notifs: NotificationsService,
     private authCache: AuthStateCache,
     private authAudit: AuthAuditService,
+    private facilities: FacilitiesService,
   ) {}
 
   private resolveLocationFields(input: {
@@ -94,8 +96,17 @@ export class AdminService {
       },
       select: SELECT,
     });
+    const facilityId = await this.facilities.linkStaffByName(
+      user.facilityEn,
+      user.facilityAr,
+      facilityTypeForStaff(user.role, user.specialityEn, user.licenseNo),
+      loc,
+    );
     // The temporary password is shown exactly once and never stored in clear.
-    return { user, temporaryPassword: temp };
+    return {
+      user: { ...user, facilityId: facilityId ?? user.facilityId },
+      temporaryPassword: temp,
+    };
   }
 
   async setActive(id: string, isActive: boolean, actorId?: string) {
@@ -372,6 +383,7 @@ export class AdminService {
       const fallbackLoc = inferLocationFromFacilityText(g.facilityEn, g.facilityAr);
       return {
         key: g.key,
+        facilityId: g.staff.find((s) => s.facilityId)?.facilityId ?? null,
         facilityType,
         facilityEn: g.facilityEn,
         facilityAr: g.facilityAr,
@@ -391,7 +403,7 @@ export class AdminService {
   async updateStaffLocation(id: string, dto: UpdateLocationDto) {
     const target = await this.prisma.user.findUnique({
       where: { id },
-      select: { id: true, role: true, facilityEn: true, facilityAr: true },
+      select: { id: true, role: true, facilityEn: true, facilityAr: true, facilityId: true },
     });
     if (!target || target.role === Role.PATIENT) throw new NotFoundException('STAFF_NOT_FOUND');
     const loc = this.resolveLocationFields({
@@ -404,6 +416,9 @@ export class AdminService {
         where: { facilityEn: target.facilityEn, role: { not: Role.PATIENT } },
         data: loc,
       });
+      if (target.facilityId) {
+        await this.prisma.facility.update({ where: { id: target.facilityId }, data: loc });
+      }
     } else {
       await this.prisma.user.update({ where: { id }, data: loc });
     }
@@ -896,8 +911,20 @@ export class AdminService {
       }
     });
 
+    const facilityId = await this.facilities.linkStaffByName(
+      facilityEn,
+      facilityAr,
+      dto.facilityType === 'LAB'
+        ? dto.labSubType === 'RADIOLOGY'
+          ? FacilityType.RADIOLOGY
+          : FacilityType.LAB
+        : FacilityType[dto.facilityType],
+      loc,
+    );
+
     return {
       facilityType: dto.facilityType,
+      facilityId,
       facilityEn,
       facilityAr,
       accounts,

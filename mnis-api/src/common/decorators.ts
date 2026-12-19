@@ -29,6 +29,8 @@ export interface AuthUser {
   mustChangePassword: boolean;
   /** Always true for staff; for citizens true only after the SMS identity confirmation. */
   phoneVerified: boolean;
+  /** The facility a staff member works at (null for citizens, ministry and admin accounts). */
+  facilityId?: string | null;
 }
 
 export const CurrentUser = createParamDecorator((_: unknown, ctx: ExecutionContext): AuthUser => {

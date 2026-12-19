@@ -36,12 +36,18 @@ export class CreateRxDto {
   @IsString() @MaxLength(200) diagnosisAr: string;
   @IsOptional() @IsString() @MaxLength(40) icd10?: string;
   @IsOptional() @IsBoolean() isChronic?: boolean;
+  /** Pharmacy that will dispense it (the patient can change it from the app before dispensing). */
+  @IsOptional() @IsUUID() pharmacyId?: string;
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(20)
   @ValidateNested({ each: true })
   @Type(() => RxItemDto)
   items: RxItemDto[];
+}
+
+export class ChangePharmacyDto {
+  @IsUUID() pharmacyId: string;
 }
 
 export class RejectDto {

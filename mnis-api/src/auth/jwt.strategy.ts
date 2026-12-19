@@ -32,6 +32,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         isActive: true,
         patientId: true,
         mustChangePassword: true,
+        facilityId: true,
         patient: { select: { phoneVerifiedAt: true } },
       },
     });
@@ -43,6 +44,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       patientId: user.patientId,
       mustChangePassword: user.mustChangePassword,
       phoneVerified,
+      facilityId: user.facilityId,
     };
     this.authCache.set(authUser);
     return authUser;

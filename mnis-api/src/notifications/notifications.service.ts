@@ -3,6 +3,7 @@ import { NotifType, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthUser } from '../common/decorators';
 import { FirebaseAdminService } from '../firebase/firebase-admin.service';
+import { SmsService } from '../sms/sms.service';
 import { EmergencyAlertDto } from './dto/notifications.dto';
 import { PortalNotificationItem } from './notifications.types';
 
@@ -12,6 +13,7 @@ export class NotificationsService {
   constructor(
     private prisma: PrismaService,
     private firebase: FirebaseAdminService,
+    private sms: SmsService,
   ) {}
 
   async registerToken(userId: string, token: string, platform: string) {
@@ -136,6 +138,67 @@ export class NotificationsService {
         this.sendToUser(uid, type, titleEn, titleAr, bodyEn, bodyAr, data).catch(() => undefined),
       ),
     );
+  }
+
+  /**
+   * Notifies the active staff of one specific facility (optionally only some roles), in real time
+   * (Firestore signal) and by push. Used so a referral or prescription reaches only its facility.
+   */
+  async notifyFacilityStaff(
+    facilityId: string,
+    roles: Role[] | null,
+    type: NotifType,
+    titleEn: string,
+    titleAr: string,
+    bodyEn: string,
+    bodyAr: string,
+    data: Record<string, unknown> = {},
+  ) {
+    const staff = await this.prisma.user.findMany({
+      where: { facilityId, isActive: true, ...(roles ? { role: { in: roles } } : {}) },
+      select: { id: true },
+      take: 200,
+    });
+    return this.notifyManyUsers(
+      staff.map((u) => u.id),
+      type,
+      titleEn,
+      titleAr,
+      bodyEn,
+      bodyAr,
+      data,
+    );
+  }
+
+  /**
+   * Tells a patient about a change in their care: in-app + push when they have the app, and a
+   * short Arabic SMS to their registered phone (only sent once an SMS provider is configured).
+   * Never throws.
+   */
+  async notifyPatient(
+    patientId: string,
+    type: NotifType,
+    titleEn: string,
+    titleAr: string,
+    bodyEn: string,
+    bodyAr: string,
+    data: Record<string, unknown> = {},
+    smsTextAr?: string,
+  ) {
+    const [citizenUser, patient] = await Promise.all([
+      this.prisma.user.findUnique({ where: { patientId }, select: { id: true } }),
+      smsTextAr
+        ? this.prisma.patient.findUnique({ where: { id: patientId }, select: { phone: true } })
+        : Promise.resolve(null),
+    ]);
+    await Promise.all([
+      citizenUser
+        ? this.sendToUser(citizenUser.id, type, titleEn, titleAr, bodyEn, bodyAr, data).catch(
+            () => undefined,
+          )
+        : undefined,
+      smsTextAr && patient?.phone ? this.sms.send(patient.phone, smsTextAr) : undefined,
+    ]);
   }
 
   async notifyRoles(

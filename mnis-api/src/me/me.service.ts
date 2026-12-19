@@ -5,6 +5,7 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { Role, NfcCardStatus, NotifType } from '@prisma/client';
+import { PHARMACY_SELECT } from '../prescriptions/prescriptions.helpers';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CryptoService } from '../common/crypto.service';
@@ -98,7 +99,7 @@ export class MeService {
     const patientId = await this.getPatientId(userId);
     const rows = await this.prisma.prescription.findMany({
       where: { patientId, status: { not: 'DRAFT' } },
-      include: { items: true },
+      include: { items: true, pharmacy: { select: PHARMACY_SELECT } },
       orderBy: { createdAt: 'desc' },
     });
     const map = await this.getUsersMap(rows.map((r) => r.physicianId));

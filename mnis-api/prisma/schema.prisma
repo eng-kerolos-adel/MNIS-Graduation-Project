@@ -128,9 +128,25 @@ enum ReferralUrgency {
 enum ReferralStatus {
   PENDING // sent, not yet acted on
   ACCEPTED // receiving dept accepted
+  IN_PROGRESS // patient arrived / work started at the receiving facility
   REJECTED // receiving dept rejected
   COMPLETED // action completed
   CANCELLED // doctor cancelled before action
+}
+
+/// What a facility does; it only receives referrals and prescriptions for that function.
+enum FacilityType {
+  HOSPITAL
+  CLINIC
+  PHARMACY
+  LAB
+  RADIOLOGY
+}
+
+/// How the patient agreed to share their file with the receiving facility of a referral.
+enum ConsentMethod {
+  VERBAL_AT_CLINIC // the referring doctor attests the patient agreed in person
+  APP // the patient confirmed in the citizen app
 }
 
 enum BloodUnitStatus {
@@ -205,8 +221,9 @@ model User {
   licenseNo          String?
   specialityEn       String? // for doctors
   specialityAr       String?
-  facilityEn         String? // which hospital/clinic/lab they belong to
+  facilityEn         String? // which hospital/clinic/lab they belong to (display name, kept in sync with facility)
   facilityAr         String?
+  facilityId         String?
   governorate        String?
   city               String?
   district           String?
@@ -227,6 +244,7 @@ model User {
   createdAt          DateTime  @default(now())
 
   patient               Patient?               @relation(fields: [patientId], references: [id])
+  facility              Facility?              @relation(fields: [facilityId], references: [id], onDelete: SetNull)
   refreshTokens         RefreshToken[]
   auditLogs             AuditLog[]
   pushTokens            PushToken[]
@@ -236,6 +254,53 @@ model User {
 
   @@index([role, isActive, governorate])
   @@index([role, facilityEn])
+  @@index([facilityId, role])
+}
+
+// ─────────────────────────────────────────────
+//  FACILITIES (hospitals, clinics, pharmacies, labs, radiology centers)
+// ─────────────────────────────────────────────
+
+model Facility {
+  id          String       @id @default(uuid())
+  type        FacilityType
+  nameEn      String
+  nameAr      String
+  governorate String?
+  city        String?
+  district    String?
+  addressEn   String?
+  addressAr   String?
+  latitude    Float?
+  longitude   Float?
+  phone       String?
+  isActive    Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  departments       FacilityDepartment[]
+  staff             User[]
+  referralsReceived Referral[]           @relation("ReferralTargetFacility")
+  prescriptions     Prescription[]       @relation("PrescriptionPharmacy")
+  labSamples        LabSample[]          @relation("LabSampleFacility")
+
+  @@unique([type, nameEn])
+  @@index([type, isActive, governorate])
+}
+
+/// Hospital departments a doctor can refer to (Cardiology, Surgery, ...).
+model FacilityDepartment {
+  id         String   @id @default(uuid())
+  facilityId String
+  nameEn     String
+  nameAr     String
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  facility  Facility   @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  referrals Referral[]
+
+  @@unique([facilityId, nameEn])
 }
 
 model RefreshToken {
@@ -518,26 +583,30 @@ model Appointment {
 // ─────────────────────────────────────────────
 
 model Prescription {
-  id            String    @id @default(uuid())
-  code          String    @unique
-  patientId     String
-  physicianId   String
-  diagnosisEn   String
-  diagnosisAr   String
-  icd10         String?
-  status        RxStatus  @default(DRAFT)
-  signedAt      DateTime?
-  signatureHash String?
-  verifiedById  String?
-  verifiedAt    DateTime?
-  dispensedById String?
-  dispensedAt   DateTime?
-  rejectReason  String?
+  id                String    @id @default(uuid())
+  code              String    @unique
+  patientId         String
+  physicianId       String
+  diagnosisEn       String
+  diagnosisAr       String
+  icd10             String?
+  status            RxStatus  @default(DRAFT)
+  signedAt          DateTime?
+  signatureHash     String?
+  verifiedById      String?
+  verifiedAt        DateTime?
+  dispensedById     String?
+  dispensedAt       DateTime?
+  rejectReason      String?
   /// Chronic prescription flag — enables monthly allowance tracking
-  isChronic     Boolean   @default(false)
-  createdAt     DateTime  @default(now())
+  isChronic         Boolean   @default(false)
+  /// Pharmacy chosen by the doctor (the patient may change it before dispensing); only it can dispense.
+  pharmacyId        String?
+  pharmacyChangedAt DateTime?
+  createdAt         DateTime  @default(now())
 
   patient  Patient            @relation(fields: [patientId], references: [id])
+  pharmacy Facility?          @relation("PrescriptionPharmacy", fields: [pharmacyId], references: [id], onDelete: SetNull)
   items    PrescriptionItem[]
   claim    PharmacyClaim?
   renewals RenewalRequest[]
@@ -546,6 +615,7 @@ model Prescription {
   @@index([physicianId])
   @@index([patientId])
   @@index([status, dispensedAt])
+  @@index([pharmacyId, status])
 }
 
 model PrescriptionItem {
@@ -674,31 +744,35 @@ model DrugInventory {
 // ─────────────────────────────────────────────
 
 model LabSample {
-  id           String         @id @default(uuid())
-  barcode      String         @unique
-  patientId    String
-  panelEn      String
-  panelAr      String
-  sampleTypeEn String
-  sampleTypeAr String
-  orderedById  String
-  priority     SamplePriority @default(ROUTINE)
-  status       SampleStatus   @default(AWAITING_COLLECTION)
-  collectedAt  DateTime       @default(now())
-  receivedAt   DateTime?
-  enteredById  String?
-  verifiedById String?
-  verifiedAt   DateTime?
-  rejectReason String?
-  referralId   String? // if this sample was ordered via a referral
+  id            String         @id @default(uuid())
+  barcode       String         @unique
+  patientId     String
+  panelEn       String
+  panelAr       String
+  sampleTypeEn  String
+  sampleTypeAr  String
+  orderedById   String
+  priority      SamplePriority @default(ROUTINE)
+  status        SampleStatus   @default(AWAITING_COLLECTION)
+  collectedAt   DateTime       @default(now())
+  receivedAt    DateTime?
+  enteredById   String?
+  verifiedById  String?
+  verifiedAt    DateTime?
+  rejectReason  String?
+  referralId    String? // if this sample was ordered via a referral
+  /// Lab that must process the sample (set for referrals to a specific lab)
+  labFacilityId String?
 
   patient        Patient         @relation(fields: [patientId], references: [id])
+  labFacility    Facility?       @relation("LabSampleFacility", fields: [labFacilityId], references: [id], onDelete: SetNull)
   results        LabResult[]
   conditionFlags ConditionFlag[]
 
   @@index([status, priority])
   @@index([patientId])
   @@index([collectedAt])
+  @@index([labFacilityId, status])
 }
 
 model LabResult {
@@ -902,36 +976,54 @@ model OrCase {
 /// A doctor refers a patient to hospital / lab / pharmacy.
 /// When the receiving dept acts, the doctor is notified.
 model Referral {
-  id             String          @id @default(uuid())
-  patientId      String
-  senderId       String // DOCTOR user id
-  target         ReferralTarget
-  urgency        ReferralUrgency @default(ROUTINE)
-  status         ReferralStatus  @default(PENDING)
-  reasonEn       String
-  reasonAr       String
+  id                  String          @id @default(uuid())
+  patientId           String
+  senderId            String // DOCTOR user id
+  target              ReferralTarget
+  urgency             ReferralUrgency @default(ROUTINE)
+  status              ReferralStatus  @default(PENDING)
+  reasonEn            String
+  reasonAr            String
   /// For LAB referrals: the test panel requested
-  testPanel      String?
+  testPanel           String?
   /// For PHARMACY referrals: medication name
-  medicationEn   String?
-  medicationAr   String?
+  medicationEn        String?
+  medicationAr        String?
   /// For HOSPITAL referrals: department
-  departmentEn   String?
-  departmentAr   String?
-  decidedById    String? // who acted on it at the receiving dept
-  decidedAt      DateTime?
-  responseNoteEn String?
-  responseNoteAr String?
+  departmentEn        String?
+  departmentAr        String?
+  decidedById         String? // who acted on it at the receiving dept
+  decidedAt           DateTime?
+  responseNoteEn      String?
+  responseNoteAr      String?
   /// If CRITICAL referral → ER case created, link stored here
-  erCaseId       String?
-  createdAt      DateTime        @default(now())
+  erCaseId            String?
+  /// The specific receiving facility (null only on referrals made before facilities existed)
+  targetFacilityId    String?
+  targetDepartmentId  String?
+  /// Patient consent to share their file with the receiving facility, for this referral only
+  consentMethod       ConsentMethod?
+  consentAt           DateTime?
+  consentRecordedById String?
+  consentRevokedAt    DateTime?
+  acceptedAt          DateTime?
+  startedAt           DateTime?
+  completedAt         DateTime?
+  /// Outcome returned to the referring doctor and the patient file (encrypted at rest)
+  resultSummaryEn     String?
+  resultSummaryAr     String?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @default(now()) @updatedAt
 
-  patient Patient @relation(fields: [patientId], references: [id])
-  sender  User    @relation("ReferralSender", fields: [senderId], references: [id])
+  patient          Patient             @relation(fields: [patientId], references: [id])
+  sender           User                @relation("ReferralSender", fields: [senderId], references: [id])
+  targetFacility   Facility?           @relation("ReferralTargetFacility", fields: [targetFacilityId], references: [id], onDelete: SetNull)
+  targetDepartment FacilityDepartment? @relation(fields: [targetDepartmentId], references: [id], onDelete: SetNull)
 
   @@index([patientId])
   @@index([senderId, status])
   @@index([target, status])
+  @@index([targetFacilityId, status])
 }
 
 // ─────────────────────────────────────────────

@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { FacilitiesModule } from './facilities/facilities.module';
+import { SmsModule } from './sms/sms.service';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { PrismaModule } from './prisma/prisma.module';
 import { CryptoModule } from './common/crypto.service';
@@ -35,6 +37,8 @@ import { HealthController } from './health/health.controller';
     AuthStateCacheModule,
     AuditModule,
     FirebaseModule,
+    SmsModule,
+    FacilitiesModule,
     AuthModule,
     PatientsModule,
     QueueModule,

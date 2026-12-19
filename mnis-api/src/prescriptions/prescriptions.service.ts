@@ -4,13 +4,14 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ClaimStatus, NotifType, Prisma, Role, RxStatus } from '@prisma/client';
+import { ClaimStatus, FacilityType, NotifType, Prisma, Role, RxStatus } from '@prisma/client';
 import { randomBytes, timingSafeEqual } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CryptoService } from '../common/crypto.service';
 import { AuthUser } from '../common/decorators';
 import { parseMedicationSchedule } from '../common/medication-schedule.util';
 import { NotificationsService } from '../notifications/notifications.service';
+import { FacilitiesService } from '../facilities/facilities.service';
 import { CreateRxDto } from './dto/prescriptions.dto';
 import { include } from './prescriptions.helpers';
 
@@ -20,7 +21,43 @@ export class PrescriptionsService {
     private prisma: PrismaService,
     private crypto: CryptoService,
     private notifs: NotificationsService,
+    private facilities: FacilitiesService,
   ) {}
+
+  /** Only the pharmacy the prescription is assigned to may verify, reject or dispense it. */
+  private async assertMyPharmacy(rxId: string, u: AuthUser) {
+    const rx = await this.prisma.prescription.findUnique({
+      where: { id: rxId },
+      select: { pharmacyId: true },
+    });
+    if (!rx) throw new NotFoundException('RX_NOT_FOUND');
+    if (rx.pharmacyId && rx.pharmacyId !== u.facilityId)
+      throw new ForbiddenException('RX_ASSIGNED_TO_OTHER_PHARMACY');
+  }
+
+  /** Real-time + push to the assigned pharmacy's staff, or to all pharmacists for unassigned ones. */
+  private notifyPharmacy(
+    pharmacyId: string | null,
+    type: NotifType,
+    titleEn: string,
+    titleAr: string,
+    bodyEn: string,
+    bodyAr: string,
+    data: Record<string, unknown>,
+  ) {
+    return pharmacyId
+      ? this.notifs.notifyFacilityStaff(
+          pharmacyId,
+          [Role.PHARMACIST],
+          type,
+          titleEn,
+          titleAr,
+          bodyEn,
+          bodyAr,
+          data,
+        )
+      : this.notifs.notifyRoles([Role.PHARMACIST], type, titleEn, titleAr, bodyEn, bodyAr, data);
+  }
 
   private async hydrateStaff<
     T extends { physicianId: string; verifiedById?: string | null; dispensedById?: string | null },
@@ -84,6 +121,8 @@ export class PrescriptionsService {
 
   async create(physicianId: string, dto: CreateRxDto) {
     const { items, ...head } = dto;
+    if (head.pharmacyId)
+      await this.facilities.requireReceiving(head.pharmacyId, [FacilityType.PHARMACY]);
     const anyItemChronic = items.some((i) => i.isChronic);
     const created = await this.prisma.prescription.create({
       data: {
@@ -116,6 +155,15 @@ export class PrescriptionsService {
         : user.role === Role.PHARMACIST
           ? { status: { not: RxStatus.DRAFT } }
           : {}),
+      // A pharmacy sees the prescriptions assigned to it, plus unassigned (older) ones.
+      ...(user.role === Role.PHARMACIST
+        ? {
+            OR: [
+              ...(user.facilityId ? [{ pharmacyId: user.facilityId }] : []),
+              { pharmacyId: null },
+            ],
+          }
+        : {}),
     };
     const rows = await this.prisma.prescription.findMany({
       where,
@@ -204,8 +252,8 @@ export class PrescriptionsService {
       }),
     ]);
     await Promise.all([
-      this.notifs.notifyRoles(
-        [Role.PHARMACIST],
+      this.notifyPharmacy(
+        signed.pharmacyId,
         NotifType.NEW_PRESCRIPTION_SIGNED,
         `New Signed Prescription #${signed.code}`,
         `روشتة إلكترونية موقعة جديدة #${signed.code}`,
@@ -253,6 +301,7 @@ export class PrescriptionsService {
       include: { items: true },
     });
     if (!existing) throw new NotFoundException('RX_NOT_FOUND');
+    await this.assertMyPharmacy(id, u);
     this.assertValidSignature(existing);
     const verified = await this.transition(id, 'SIGNED', {
       status: 'VERIFIED',
@@ -265,8 +314,8 @@ export class PrescriptionsService {
       select: { id: true },
     });
     await Promise.all([
-      this.notifs.notifyRoles(
-        [Role.PHARMACIST],
+      this.notifyPharmacy(
+        verified.pharmacyId,
         NotifType.GENERAL,
         `Verified Rx Ready to Dispense #${verified.code}`,
         `روشتة معتمدة جاهزة للصرف #${verified.code}`,
@@ -301,6 +350,7 @@ export class PrescriptionsService {
       include: { items: true },
     });
     if (!existing) throw new NotFoundException('RX_NOT_FOUND');
+    await this.assertMyPharmacy(id, u);
     this.assertValidSignature(existing);
     const dispensed = await this.transition(id, 'VERIFIED', {
       status: 'DISPENSED',
@@ -432,7 +482,61 @@ export class PrescriptionsService {
     return dispensed;
   }
 
+  /**
+   * The citizen moves their prescription to another pharmacy before it is dispensed. If the old
+   * pharmacy had already verified it, it goes back to "signed" so the new pharmacy checks it again.
+   */
+  async changePharmacy(id: string, pharmacyId: string, u: AuthUser) {
+    const rx = await this.prisma.prescription.findUnique({
+      where: { id },
+      select: { id: true, code: true, patientId: true, status: true, pharmacyId: true },
+    });
+    if (!rx || rx.patientId !== u.patientId) throw new NotFoundException('RX_NOT_FOUND');
+    if (rx.status !== RxStatus.SIGNED && rx.status !== RxStatus.VERIFIED)
+      throw new BadRequestException('RX_PHARMACY_LOCKED');
+    if (rx.pharmacyId === pharmacyId) return this.load(id);
+    const previousPharmacyId = rx.pharmacyId;
+    const pharmacy = await this.facilities.requireReceiving(pharmacyId, [FacilityType.PHARMACY]);
+    const res = await this.prisma.prescription.updateMany({
+      where: { id, status: rx.status, pharmacyId: previousPharmacyId },
+      data: {
+        pharmacyId,
+        pharmacyChangedAt: new Date(),
+        ...(rx.status === RxStatus.VERIFIED
+          ? { status: RxStatus.SIGNED, verifiedById: null, verifiedAt: null }
+          : {}),
+      },
+    });
+    if (res.count === 0) throw new BadRequestException('INVALID_STATE_TRANSITION');
+    const data = { category: 'RX_PHARMACY_CHANGED', prescriptionId: id, code: rx.code };
+    await Promise.all([
+      this.notifyPharmacy(
+        pharmacyId,
+        NotifType.NEW_PRESCRIPTION_SIGNED,
+        `Prescription moved to your pharmacy #${rx.code}`,
+        `روشتة تم تحويلها لصيدليتك #${rx.code}`,
+        `The patient chose ${pharmacy.nameEn} to dispense prescription #${rx.code}.`,
+        `اختار المريض صيدليتكم لصرف الروشتة #${rx.code}.`,
+        { ...data, href: '/pharmacy/rx-verification' },
+      ),
+      previousPharmacyId
+        ? this.notifs.notifyFacilityStaff(
+            previousPharmacyId,
+            [Role.PHARMACIST],
+            NotifType.GENERAL,
+            `Prescription #${rx.code} moved to another pharmacy`,
+            `الروشتة #${rx.code} انتقلت لصيدلية أخرى`,
+            'The patient chose another pharmacy; it was removed from your queue.',
+            'اختار المريض صيدلية أخرى وتم رفعها من قائمتكم.',
+            data,
+          )
+        : undefined,
+    ]).catch(() => undefined);
+    return this.load(id);
+  }
+
   async reject(id: string, reason: string, u: AuthUser) {
+    await this.assertMyPharmacy(id, u);
     const rejected = await this.transition(id, 'SIGNED', {
       status: 'REJECTED',
       rejectReason: reason,

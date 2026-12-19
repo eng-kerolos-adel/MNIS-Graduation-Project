@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { NotifType, Role } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -65,7 +70,11 @@ export class LabService {
       orderBy: [{ priority: 'desc' }, { collectedAt: 'desc' }],
       take: 200,
     });
-    const hydrated = await this.hydrateStaff(rows);
+    let hydrated = await this.hydrateStaff(rows);
+    if (u.role === Role.LAB_TECH) {
+      // A sample sent to a specific lab (via a referral) is visible only to that lab.
+      hydrated = hydrated.filter((s) => !s.labFacilityId || s.labFacilityId === u.facilityId);
+    }
     if (!patientId && u.role === Role.LAB_TECH) {
       const actor = await this.prisma.user.findUnique({
         where: { id: u.id },
@@ -75,6 +84,7 @@ export class LabService {
         const facEn = actor.facilityEn.trim().toLowerCase();
         return hydrated.filter(
           (s) =>
+            (s.labFacilityId && s.labFacilityId === u.facilityId) ||
             s.orderedBy?.facilityEn?.trim().toLowerCase() === facEn ||
             s.sampleTypeEn.toLowerCase().includes(facEn) ||
             s.enteredBy?.facilityEn?.trim().toLowerCase() === facEn ||
@@ -150,9 +160,16 @@ export class LabService {
     return hydrated;
   }
 
-  async setStatus(id: string, dto: SampleStatusDto) {
+  /** Lab staff can only work on samples addressed to their own lab (or not addressed to any). */
+  private assertMyLab(s: { labFacilityId: string | null }, u: AuthUser) {
+    if (u.role === Role.LAB_TECH && s.labFacilityId && s.labFacilityId !== u.facilityId)
+      throw new ForbiddenException('SAMPLE_OTHER_LAB');
+  }
+
+  async setStatus(id: string, dto: SampleStatusDto, u: AuthUser) {
     const s = await this.prisma.labSample.findUnique({ where: { id } });
     if (!s) throw new NotFoundException();
+    this.assertMyLab(s, u);
     if (!NEXT[s.status].includes(dto.status))
       throw new BadRequestException('INVALID_STATE_TRANSITION');
     const updated = await this.prisma.labSample.update({
@@ -179,6 +196,7 @@ export class LabService {
     }
     const s = await this.prisma.labSample.findUnique({ where: { id } });
     if (!s) throw new NotFoundException();
+    this.assertMyLab(s, user);
     if (s.status !== 'PROCESSING') throw new BadRequestException('SAMPLE_NOT_IN_PROCESSING');
     await this.prisma.$transaction([
       this.prisma.labResult.deleteMany({ where: { sampleId: id } }),
@@ -212,6 +230,7 @@ export class LabService {
     }
     const s = await this.prisma.labSample.findUnique({ where: { id } });
     if (!s) throw new NotFoundException();
+    this.assertMyLab(s, user);
     if (s.status !== 'RESULTS_ENTERED') throw new BadRequestException('RESULTS_NOT_ENTERED');
     if (user.role === Role.LAB_TECH && s.enteredById && s.enteredById === user.id) {
       throw new BadRequestException('DUAL_SIGNOFF_REQUIRED');

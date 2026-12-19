@@ -23,6 +23,11 @@ const schema = z.object({
   FIREBASE_AUTH_EMULATOR_HOST: z.string().optional(),
   FIRESTORE_EMULATOR_HOST: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
+  // Patient SMS (referral/prescription updates). 'off' = log only; set a provider + its keys to send.
+  SMS_PROVIDER: z.enum(['off', 'twilio']).default('off'),
+  TWILIO_ACCOUNT_SID: z.string().optional(),
+  TWILIO_AUTH_TOKEN: z.string().optional(),
+  TWILIO_FROM: z.string().optional(),
 });
 
 const parsed = schema.safeParse(process.env);

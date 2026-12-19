@@ -6,9 +6,11 @@ import { Card } from "@/components/ui/Card";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { pick as pickBilingual } from "@/lib/utils/format";
-import { api, patientId } from "@/lib/data/service";
+import { api, patientId, FACILITY_TYPES_FOR_TARGET, type FacilityInfo, type ReferralTarget } from "@/lib/data/service";
+import { ConsentCheckbox, DepartmentPicker, FacilityPicker } from "@/components/facilities/FacilityPicker";
+import { ConsentBadge, ReferralDetailsModal, ReferralStatusBadge, referralPlace } from "@/components/referrals/ReferralDetails";
 import type { Bilingual, ConditionFlagItem, NationalIdentity } from "@/types/domain";
-import { Send, PlusCircle, CheckCircle2, AlertTriangle, RefreshCw, ShieldAlert } from "lucide-react";
+import { Send, PlusCircle, CheckCircle2, AlertTriangle, RefreshCw, ShieldAlert, Eye } from "lucide-react";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export default function DoctorReferralsPage() {
@@ -16,22 +18,21 @@ export default function DoctorReferralsPage() {
   const { user: me } = useAuth();
   const isAr = locale === "ar";
   const pick = (v: Bilingual) => pickBilingual(v, locale);
-  const canActOnIncoming = !me || me.role !== "DOCTOR";
 
   const [referrals, setReferrals, referralsFromCache] = useCachedState<any[]>("doctor/referrals:referrals", []);
   const [conditionFlags, setConditionFlags] = useState<ConditionFlagItem[]>([]);
   const [patients, setPatients] = useState<NationalIdentity[]>([]);
-  const [labs, setLabs] = useState<{ id: string; nameEn: string; nameAr: string }[]>([]);
-  const [hospitals, setHospitals] = useState<{ id: string; nameEn: string; nameAr: string }[]>([]);
+  const [facility, setFacility] = useState<FacilityInfo | null>(null);
+  const [departmentId, setDepartmentId] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [details, setDetails] = useState<any | null>(null);
   const [loading, setLoading] = useState(!referralsFromCache);
   const [showAdd, setShowAdd] = useState(false);
   const [filterTarget, setFilterTarget] = useState<string>("ALL");
   const [form, setForm] = useState({
     patientId: "",
-    targetType: "HOSPITAL",
+    targetType: "HOSPITAL" as ReferralTarget,
     urgency: "ROUTINE",
-    departmentEn: "Cardiology",
-    departmentAr: "أمراض القلب والأوعية الدموية",
     testPanel: "CBC",
     medicationEn: "",
     medicationAr: "",
@@ -44,14 +45,12 @@ export default function DoctorReferralsPage() {
     if (!referralsFromCache) setLoading(true);
     try {
       const isDoc = !me || me.role === "DOCTOR";
-      const [refList, queueList, rxList, adminPatients, flagList, labList, hospList] = await Promise.all([
+      const [refList, queueList, rxList, adminPatients, flagList] = await Promise.all([
         api.getReferrals(),
         api.getQueue().catch(() => []),
         api.getPrescriptions().catch(() => []),
         isDoc ? Promise.resolve([] as NationalIdentity[]) : api.searchPatients("").catch(() => []),
         api.getConditionFlags().catch(() => []),
-        api.getLabs().catch(() => []),
-        api.getHospitals().catch(() => []),
       ]);
       const pMap = new Map<string, NationalIdentity>();
       for (const tk of queueList) pMap.set(patientId(tk.patient), tk.patient);
@@ -62,8 +61,6 @@ export default function DoctorReferralsPage() {
       setReferrals(refList);
       setPatients(patList);
       setConditionFlags(flagList);
-      setLabs(labList);
-      setHospitals(hospList);
       if (patList.length > 0 && !form.patientId) {
         setForm((f) => ({ ...f, patientId: patientId(patList[0]!) }));
       }
@@ -96,8 +93,24 @@ export default function DoctorReferralsPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!facility || !consent) return;
     try {
-      await api.createReferral(form);
+      await api.createReferral({
+        patientId: form.patientId,
+        targetType: form.targetType,
+        urgency: form.urgency,
+        targetFacilityId: facility.id,
+        targetDepartmentId: departmentId || undefined,
+        patientConsent: consent,
+        clinicalNoteEn: form.clinicalNoteEn,
+        clinicalNoteAr: form.clinicalNoteAr,
+        testPanel: form.targetType === "LAB" ? form.testPanel : undefined,
+        medicationEn: form.targetType === "PHARMACY" ? form.medicationEn || undefined : undefined,
+        medicationAr: form.targetType === "PHARMACY" ? form.medicationAr || form.medicationEn || undefined : undefined,
+      });
+      setFacility(null);
+      setDepartmentId("");
+      setConsent(false);
       setToast({
         type: "ok",
         msg: isAr
@@ -108,15 +121,6 @@ export default function DoctorReferralsPage() {
       await load();
     } catch (err: any) {
       setToast({ type: "err", msg: err?.message ?? "Failed to create referral" });
-    }
-  };
-
-  const handleAction = async (id: string, status: string) => {
-    try {
-      await api.actOnReferral(id, status, "Processed via MNIS Portal", "تمت المعالجة عبر البوابة الموحدة");
-      await load();
-    } catch (err: any) {
-      setToast({ type: "err", msg: err?.message ?? "Action failed" });
     }
   };
 
@@ -185,7 +189,11 @@ export default function DoctorReferralsPage() {
               <label className="block text-xs text-on-surface-variant mb-1">{isAr ? "جهة التحويل" : "Target Facility"}</label>
               <select
                 value={form.targetType}
-                onChange={(e) => setForm({ ...form, targetType: e.target.value })}
+                onChange={(e) => {
+                  setForm({ ...form, targetType: e.target.value as ReferralTarget });
+                  setFacility(null);
+                  setDepartmentId("");
+                }}
                 className="w-full px-3 py-2 rounded-lg border border-outline-variant/40 bg-surface-container-low text-sm"
               >
                 <option value="HOSPITAL">{isAr ? "مستشفى / قسم متخصص (HOSPITAL)" : "Hospital / Specialist Dept"}</option>
@@ -205,90 +213,51 @@ export default function DoctorReferralsPage() {
               </select>
             </div>
 
+            <FacilityPicker
+              className="md:col-span-2"
+              types={FACILITY_TYPES_FOR_TARGET[form.targetType]}
+              value={facility?.id ?? ""}
+              onChange={(f) => {
+                setFacility(f);
+                setDepartmentId("");
+              }}
+              label={
+                form.targetType === "HOSPITAL"
+                  ? isAr ? "المستشفى المستقبِل" : "Receiving hospital"
+                  : form.targetType === "LAB"
+                    ? isAr ? "المعمل / مركز الأشعة المستقبِل" : "Receiving lab / radiology center"
+                    : isAr ? "الصيدلية المستقبِلة" : "Receiving pharmacy"
+              }
+              required
+            />
             {form.targetType === "HOSPITAL" && (
-              <>
-                {hospitals.length > 0 && (
-                  <div>
-                    <label className="block text-xs text-on-surface-variant mb-1">
-                      {isAr ? "المستشفى المستقبِل بالشبكة القومية" : "Target Registered Hospital"}
-                    </label>
-                    <select
-                      onChange={(e) => {
-                        const h = hospitals.find((x) => x.id === e.target.value);
-                        if (h) {
-                          setForm({ ...form, departmentEn: h.nameEn, departmentAr: h.nameAr });
-                        }
-                      }}
-                      className="w-full px-3 py-2 rounded-lg border border-outline-variant/40 bg-surface-container-low text-sm"
-                    >
-                      <option value="">{isAr ? "— اختر مستشفى من الشبكة أو اكتب القسم —" : "— Select registered hospital —"}</option>
-                      {hospitals.map((h) => (
-                        <option key={h.id} value={h.id}>
-                          {isAr ? h.nameAr : h.nameEn}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-                <div>
-                  <label className="block text-xs text-on-surface-variant mb-1">{isAr ? "المستشفى / القسم (EN)" : "Hospital / Dept (EN)"}</label>
-                  <input
-                    value={form.departmentEn}
-                    onChange={(e) => setForm({ ...form, departmentEn: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-outline-variant/40 bg-surface-container-low text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-on-surface-variant mb-1">{isAr ? "المستشفى / القسم (AR)" : "Hospital / Dept (AR)"}</label>
-                  <input
-                    value={form.departmentAr}
-                    onChange={(e) => setForm({ ...form, departmentAr: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-outline-variant/40 bg-surface-container-low text-sm"
-                  />
-                </div>
-              </>
+              <DepartmentPicker facility={facility} value={departmentId} onChange={setDepartmentId} />
             )}
-
             {form.targetType === "LAB" && (
-              <>
-                {labs.length > 0 && (
-                  <div>
-                    <label className="block text-xs text-on-surface-variant mb-1">
-                      {isAr ? "المعمل المستقبِل بالجمهورية" : "Target Registered Laboratory"}
-                    </label>
-                    <select
-                      onChange={(e) => {
-                        const l = labs.find((x) => x.id === e.target.value);
-                        if (l) {
-                          setForm({ ...form, departmentEn: l.nameEn, departmentAr: l.nameAr });
-                        }
-                      }}
-                      className="w-full px-3 py-2 rounded-lg border border-outline-variant/40 bg-surface-container-low text-sm"
-                    >
-                      <option value="">{isAr ? "— اختر المعمل المطلوب التحويل إليه —" : "— Select registered laboratory —"}</option>
-                      {labs.map((l) => (
-                        <option key={l.id} value={l.id}>
-                          {isAr ? l.nameAr : l.nameEn}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-                <div>
-                  <label className="block text-xs text-on-surface-variant mb-1">{isAr ? "الفحص المعملي المطلوب" : "Test Panel"}</label>
-                  <select
-                    value={form.testPanel}
-                    onChange={(e) => setForm({ ...form, testPanel: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-outline-variant/40 bg-surface-container-low text-sm"
-                  >
-                    <option value="CBC">Complete Blood Count (CBC)</option>
-                    <option value="HBA1C">HbA1c (السكر التراكمي)</option>
-                    <option value="LIPID">Lipid Profile (دهون الدم)</option>
-                    <option value="LFT">Liver Function (وظائف كبد)</option>
-                    <option value="RFT">Renal Function (وظائف كلى)</option>
-                  </select>
-                </div>
-              </>
+            <div>
+              <label className="block text-xs text-on-surface-variant mb-1">{isAr ? "الفحص المعملي المطلوب" : "Test Panel"}</label>
+              <select
+                value={form.testPanel}
+                onChange={(e) => setForm({ ...form, testPanel: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-outline-variant/40 bg-surface-container-low text-sm"
+              >
+                <option value="CBC">Complete Blood Count (CBC)</option>
+                <option value="HBA1C">HbA1c (السكر التراكمي)</option>
+                <option value="LIPID">Lipid Profile (دهون الدم)</option>
+                <option value="LFT">Liver Function (وظائف كبد)</option>
+                <option value="RFT">Renal Function (وظائف كلى)</option>
+              </select>
+            </div>
+            )}
+            {form.targetType === "PHARMACY" && (
+              <div>
+                <label className="block text-xs text-on-surface-variant mb-1">{isAr ? "الدواء المطلوب" : "Medication"}</label>
+                <input
+                  value={form.medicationEn}
+                  onChange={(e) => setForm({ ...form, medicationEn: e.target.value, medicationAr: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-outline-variant/40 bg-surface-container-low text-sm"
+                />
+              </div>
             )}
 
             <div className="md:col-span-3">
@@ -300,11 +269,15 @@ export default function DoctorReferralsPage() {
               />
             </div>
 
+            <div className="md:col-span-3">
+              <ConsentCheckbox checked={consent} onChange={setConsent} facilityName={facility ? (isAr ? facility.nameAr : facility.nameEn) : undefined} />
+            </div>
+
             <div className="md:col-span-3 flex justify-end gap-2">
               <button type="button" onClick={() => setShowAdd(false)} className="px-4 py-2 rounded-lg border border-outline-variant/40 text-xs">
                 {isAr ? "إلغاء" : "Cancel"}
               </button>
-              <button type="submit" className="px-5 py-2 rounded-lg bg-primary text-on-primary text-xs font-semibold">
+              <button type="submit" disabled={!facility || !consent || !form.patientId} className="px-5 py-2 rounded-lg bg-primary text-on-primary text-xs font-semibold disabled:opacity-50">
                 {isAr ? "إرسال التحويل" : "Submit Referral"}
               </button>
             </div>
@@ -419,14 +392,22 @@ export default function DoctorReferralsPage() {
                       <div className="font-semibold">{r.patient ? (isAr ? r.patient.fullNameAr : r.patient.fullNameEn) : "—"}</div>
                       <div className="text-xs font-mono text-on-surface-variant">{r.patient?.mti}</div>
                     </td>
-                    <td className="p-3">
-                      <span className="px-2 py-0.5 rounded bg-surface-container-low font-mono text-xs font-bold">{r.targetType}</span>
+                    <td className="p-3 text-xs">
+                      <span className="px-2 py-0.5 rounded bg-surface-container-low font-mono text-[11px] font-bold">{r.targetType}</span>
+                      <div className="mt-1 font-semibold">{referralPlace(r, isAr)}</div>
+                      <div className="mt-1"><ConsentBadge r={r} /></div>
                     </td>
                     <td className="p-3 text-xs">
-                      <div className="font-semibold">
-                        {r.targetType === "HOSPITAL" ? (isAr ? r.departmentAr : r.departmentEn) : r.targetType === "LAB" ? r.testPanel : (isAr ? r.medicationAr : r.medicationEn)}
-                      </div>
+                      {r.targetType !== "HOSPITAL" && (
+                        <div className="font-semibold">{r.targetType === "LAB" ? r.testPanel : isAr ? r.medicationAr : r.medicationEn}</div>
+                      )}
                       <div className="text-on-surface-variant">{isAr ? r.clinicalNoteAr : r.clinicalNoteEn}</div>
+                      {(r.resultSummaryAr || r.resultSummaryEn) && (
+                        <div className="mt-1 rounded bg-success-container/40 px-2 py-1 text-on-surface">
+                          <b>{isAr ? "النتيجة: " : "Result: "}</b>
+                          {isAr ? r.resultSummaryAr || r.resultSummaryEn : r.resultSummaryEn || r.resultSummaryAr}
+                        </div>
+                      )}
                     </td>
                     <td className="p-3">
                       <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${r.urgency === "CRITICAL" ? "bg-red-500/10 text-red-600" : "bg-blue-500/10 text-blue-600"}`}>
@@ -434,43 +415,23 @@ export default function DoctorReferralsPage() {
                       </span>
                     </td>
                     <td className="p-3">
-                      <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                        r.status === "COMPLETED" ? "bg-emerald-500/10 text-emerald-600" :
-                        r.status === "ACCEPTED" ? "bg-blue-500/10 text-blue-600" :
-                        "bg-amber-500/10 text-amber-600"
-                      }`}>
-                        {r.status}
-                      </span>
+                      <ReferralStatusBadge status={r.status} />
                     </td>
                     <td className="p-3 text-end space-x-1 rtl:space-x-reverse">
-                      {canActOnIncoming && r.status === "PENDING" && (
-                        <button
-                          onClick={() => handleAction(r.id, "ACCEPTED")}
-                          className="px-2.5 py-1 rounded bg-blue-600 text-white text-xs font-semibold"
-                        >
-                          {isAr ? "قبول" : "Accept"}
-                        </button>
-                      )}
-                      {canActOnIncoming && (r.status === "PENDING" || r.status === "ACCEPTED") && (
-                        <button
-                          onClick={() => handleAction(r.id, "COMPLETED")}
-                          className="px-2.5 py-1 rounded bg-emerald-600 text-white text-xs font-semibold"
-                        >
-                          {isAr ? "إتمام" : "Complete"}
-                        </button>
-                      )}
-                      {!canActOnIncoming && r.status === "PENDING" && (
+                      <button
+                        onClick={() => setDetails(r)}
+                        className="px-2.5 py-1 rounded border border-outline-variant/40 text-xs font-semibold inline-flex items-center gap-1"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        {isAr ? "التفاصيل" : "Details"}
+                      </button>
+                      {(r.status === "PENDING" || r.status === "ACCEPTED") && (
                         <button
                           onClick={() => handleCancel(r.id)}
                           className="px-2.5 py-1 rounded border border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300 text-xs font-semibold hover:bg-red-500/20"
                         >
                           {isAr ? "إلغاء الإحالة" : "Cancel"}
                         </button>
-                      )}
-                      {!canActOnIncoming && r.status !== "PENDING" && (
-                        <span className="text-xs text-on-surface-variant">
-                          {isAr ? "تُدار من الجهة المستقبِلة" : "Managed by Receiver"}
-                        </span>
                       )}
                     </td>
                   </tr>
@@ -480,6 +441,8 @@ export default function DoctorReferralsPage() {
           </div>
         )}
       </Card>
+
+      <ReferralDetailsModal referral={details} onClose={() => setDetails(null)} allowPatientFile />
     </div>
   );
 }
