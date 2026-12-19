@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { useCachedState } from "@/lib/hooks/useCachedState";
 import { ShieldCheck, CheckCircle2, MapPin } from "lucide-react";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
 import { useApiError } from "@/lib/api/useApiError";
@@ -15,12 +16,12 @@ export default function UhiaCoveragePage() {
   const ar = locale === "ar";
   const handleError = useApiError();
 
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData, dataFromCache] = useCachedState<any>("analytics/uhia-coverage:data", null);
+  const [loading, setLoading] = useState(!dataFromCache);
 
   const load = useCallback(async () => {
     try {
-      setLoading(true);
+      if (!dataFromCache) setLoading(true);
       const res = await api.getAnalyticsUhia();
       setData(res);
     } catch (e) {

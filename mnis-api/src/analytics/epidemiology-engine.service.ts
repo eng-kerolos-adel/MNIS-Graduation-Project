@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { NotifType, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EGYPT_GOVERNORATES, haversineKm, normalizeGovernorate } from '../common/egypt-geo.util';
-import { NotificationsService } from '../notifications/notifications.module';
+import { NotificationsService } from '../notifications/notifications.service';
 import { env } from '../config/env';
 
 type SyndromeKey =
@@ -21,17 +21,63 @@ const SYNDROMES: Array<{
   gammaPerDay: number;
   icuFraction: number;
 }> = [
-  { key: 'RESPIRATORY_ILI', ar: 'التهابات الجهاز التنفسي الحادة والإنفلونزا', en: 'Acute Respiratory Illness (ILI)', betaPerDay: 0.34, gammaPerDay: 0.14, icuFraction: 0.045 },
-  { key: 'ENTERIC_GI', ar: 'النزلات المعوية والحمى المعوية', en: 'Acute Gastroenteritis & Enteric Cluster', betaPerDay: 0.31, gammaPerDay: 0.17, icuFraction: 0.025 },
-  { key: 'VECTOR_FEBRILE', ar: 'الحميات الفيروسية والنواقل', en: 'Vector-Borne & Undifferentiated Febrile Illness', betaPerDay: 0.28, gammaPerDay: 0.15, icuFraction: 0.06 },
-  { key: 'CARDIOMETABOLIC', ar: 'الأزمات القلبية والمضاعفات المزمنة', en: 'Cardiometabolic & Chronic Decompensation', betaPerDay: 0.18, gammaPerDay: 0.12, icuFraction: 0.08 },
-  { key: 'ANTIMICROBIAL_SURGE', ar: 'تصاعد صرف المضادات الحيوية ومؤشر العدوى', en: 'Broad-Spectrum Antimicrobial Prescribing Surge', betaPerDay: 0.26, gammaPerDay: 0.16, icuFraction: 0.035 },
-  { key: 'CRITICAL_ER_SURGE', ar: 'تدفق حالات الطوارئ الحرجة (Acuity 1-2)', en: 'Critical Emergency Acuity Surge', betaPerDay: 0.30, gammaPerDay: 0.15, icuFraction: 0.14 },
+  {
+    key: 'RESPIRATORY_ILI',
+    ar: 'التهابات الجهاز التنفسي الحادة والإنفلونزا',
+    en: 'Acute Respiratory Illness (ILI)',
+    betaPerDay: 0.34,
+    gammaPerDay: 0.14,
+    icuFraction: 0.045,
+  },
+  {
+    key: 'ENTERIC_GI',
+    ar: 'النزلات المعوية والحمى المعوية',
+    en: 'Acute Gastroenteritis & Enteric Cluster',
+    betaPerDay: 0.31,
+    gammaPerDay: 0.17,
+    icuFraction: 0.025,
+  },
+  {
+    key: 'VECTOR_FEBRILE',
+    ar: 'الحميات الفيروسية والنواقل',
+    en: 'Vector-Borne & Undifferentiated Febrile Illness',
+    betaPerDay: 0.28,
+    gammaPerDay: 0.15,
+    icuFraction: 0.06,
+  },
+  {
+    key: 'CARDIOMETABOLIC',
+    ar: 'الأزمات القلبية والمضاعفات المزمنة',
+    en: 'Cardiometabolic & Chronic Decompensation',
+    betaPerDay: 0.18,
+    gammaPerDay: 0.12,
+    icuFraction: 0.08,
+  },
+  {
+    key: 'ANTIMICROBIAL_SURGE',
+    ar: 'تصاعد صرف المضادات الحيوية ومؤشر العدوى',
+    en: 'Broad-Spectrum Antimicrobial Prescribing Surge',
+    betaPerDay: 0.26,
+    gammaPerDay: 0.16,
+    icuFraction: 0.035,
+  },
+  {
+    key: 'CRITICAL_ER_SURGE',
+    ar: 'تدفق حالات الطوارئ الحرجة (Acuity 1-2)',
+    en: 'Critical Emergency Acuity Surge',
+    betaPerDay: 0.3,
+    gammaPerDay: 0.15,
+    icuFraction: 0.14,
+  },
 ];
 
 function classifyClinicalSignal(text: string): SyndromeKey {
   const s = text.toLowerCase();
-  if (/resp|cough|pneum|asthma|bronch|flu|influenza|fever|تنفس|صدر|سعال|التهاب رئوي|انفلونزا|ربو|كحة/.test(s)) {
+  if (
+    /resp|cough|pneum|asthma|bronch|flu|influenza|fever|تنفس|صدر|سعال|التهاب رئوي|انفلونزا|ربو|كحة/.test(
+      s,
+    )
+  ) {
     return 'RESPIRATORY_ILI';
   }
   if (/gastro|diarrh|vomit|enter|stomach|dehydr|معوي|اسهال|قيء|مغص|جفاف/.test(s)) {
@@ -65,41 +111,88 @@ export class EpidemiologyEngineService {
     const sevenDaysAgo = new Date(now.getTime() - 7 * 86_400_000);
     const twentyEightDaysAgo = new Date(now.getTime() - 28 * 86_400_000);
 
-    const [patients, prescriptions, erCases, labSamples, visits, beds, drugs, bloodUnits] = await Promise.all([
-      this.prisma.patient.findMany({
-        select: { id: true, governorate: true, chronicConditions: true, createdAt: true },
-      }),
-      this.prisma.prescription.findMany({
-        where: { status: { not: 'DRAFT' } },
-        select: { id: true, patientId: true, diagnosisEn: true, diagnosisAr: true, createdAt: true, items: { select: { nameEn: true, nameAr: true } } },
-        orderBy: { createdAt: 'desc' },
-        take: 1000,
-      }),
-      this.prisma.erCase.findMany({
-        select: { id: true, patientId: true, acuity: true, complaintEn: true, complaintAr: true, arrivedAt: true, status: true },
-        orderBy: { arrivedAt: 'desc' },
-        take: 500,
-      }),
-      this.prisma.labSample.findMany({
-        select: { id: true, patientId: true, panelEn: true, panelAr: true, priority: true, collectedAt: true, results: { select: { flag: true } } },
-        orderBy: { collectedAt: 'desc' },
-        take: 600,
-      }),
-      this.prisma.visit.findMany({
-        select: { id: true, patientId: true, reasonEn: true, reasonAr: true, isEmergency: true, arrivedAt: true },
-        orderBy: { arrivedAt: 'desc' },
-        take: 600,
-      }),
-      this.prisma.bed.findMany({ select: { status: true, acuity: true } }),
-      this.prisma.drugInventory.findMany({ select: { nameEn: true, nameAr: true, quantity: true, reorderAt: true } }),
-      this.prisma.bloodUnit.count({ where: { status: 'AVAILABLE' } }),
-    ]);
+    const [citizensByGov, prescriptions, erCases, labSamples, visits, beds, drugs, bloodUnits] =
+      await Promise.all([
+        // Citizen counts are aggregated in the database instead of loading every patient row.
+        this.prisma.patient.groupBy({ by: ['governorate'], _count: { _all: true } }),
+        this.prisma.prescription.findMany({
+          where: { status: { not: 'DRAFT' } },
+          select: {
+            id: true,
+            patientId: true,
+            diagnosisEn: true,
+            diagnosisAr: true,
+            createdAt: true,
+            items: { select: { nameEn: true, nameAr: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 1000,
+        }),
+        this.prisma.erCase.findMany({
+          select: {
+            id: true,
+            patientId: true,
+            acuity: true,
+            complaintEn: true,
+            complaintAr: true,
+            arrivedAt: true,
+            status: true,
+          },
+          orderBy: { arrivedAt: 'desc' },
+          take: 500,
+        }),
+        this.prisma.labSample.findMany({
+          select: {
+            id: true,
+            patientId: true,
+            panelEn: true,
+            panelAr: true,
+            priority: true,
+            collectedAt: true,
+            results: { select: { flag: true } },
+          },
+          orderBy: { collectedAt: 'desc' },
+          take: 600,
+        }),
+        this.prisma.visit.findMany({
+          select: {
+            id: true,
+            patientId: true,
+            reasonEn: true,
+            reasonAr: true,
+            isEmergency: true,
+            arrivedAt: true,
+          },
+          orderBy: { arrivedAt: 'desc' },
+          take: 600,
+        }),
+        this.prisma.bed.findMany({ select: { status: true, acuity: true } }),
+        this.prisma.drugInventory.findMany({
+          select: { nameEn: true, nameAr: true, quantity: true, reorderAt: true },
+        }),
+        this.prisma.bloodUnit.count({ where: { status: 'AVAILABLE' } }),
+      ]);
 
+    // Governorate lookup only for the patients that actually appear in the clinical signals.
+    const signalPatientIds = [
+      ...new Set([
+        ...prescriptions.map((r) => r.patientId),
+        ...erCases.map((r) => r.patientId),
+        ...labSamples.map((r) => r.patientId),
+        ...visits.map((r) => r.patientId),
+      ]),
+    ];
+    const signalPatients = signalPatientIds.length
+      ? await this.prisma.patient.findMany({
+          where: { id: { in: signalPatientIds } },
+          select: { id: true, governorate: true },
+        })
+      : [];
     const patientGovMap = new Map<string, string>();
-    for (const p of patients) {
-      const code = normalizeGovernorate(p.governorate) ?? 'CAIRO';
-      patientGovMap.set(p.id, code);
+    for (const p of signalPatients) {
+      patientGovMap.set(p.id, normalizeGovernorate(p.governorate) ?? 'CAIRO');
     }
+    const totalPatients = citizensByGov.reduce((sum, row) => sum + row._count._all, 0);
 
     type GovBucket = {
       code: string;
@@ -139,7 +232,13 @@ export class EpidemiologyEngineService {
       });
     }
 
-    const addSignal = (patientId: string, dt: Date, text: string, weight = 1, isCritical = false) => {
+    const addSignal = (
+      patientId: string,
+      dt: Date,
+      text: string,
+      weight = 1,
+      isCritical = false,
+    ) => {
       const govCode = patientGovMap.get(patientId) ?? 'CAIRO';
       const b = buckets.get(govCode);
       if (!b) return;
@@ -151,37 +250,63 @@ export class EpidemiologyEngineService {
       else if (dt >= twentyEightDaysAgo) b.baseline21d += weight;
     };
 
-    for (const p of patients) {
-      const b = buckets.get(patientGovMap.get(p.id) ?? 'CAIRO');
-      if (b) b.citizens++;
+    for (const row of citizensByGov) {
+      const b = buckets.get(normalizeGovernorate(row.governorate) ?? 'CAIRO');
+      if (b) b.citizens += row._count._all;
     }
     for (const rx of prescriptions) {
       const itemTxt = rx.items.map((i) => `${i.nameEn} ${i.nameAr}`).join(' ');
-      addSignal(rx.patientId, rx.createdAt, `${rx.diagnosisEn} ${rx.diagnosisAr} ${itemTxt}`, 1.2, false);
+      addSignal(
+        rx.patientId,
+        rx.createdAt,
+        `${rx.diagnosisEn} ${rx.diagnosisAr} ${itemTxt}`,
+        1.2,
+        false,
+      );
     }
     for (const er of erCases) {
-      addSignal(er.patientId, er.arrivedAt, `${er.complaintEn} ${er.complaintAr}`, er.acuity <= 2 ? 2.5 : 1.5, er.acuity <= 2);
+      addSignal(
+        er.patientId,
+        er.arrivedAt,
+        `${er.complaintEn} ${er.complaintAr}`,
+        er.acuity <= 2 ? 2.5 : 1.5,
+        er.acuity <= 2,
+      );
     }
     for (const ls of labSamples) {
       const hasCritical = ls.results.some((r) => r.flag === 'CRITICAL' || r.flag === 'HIGH');
-      addSignal(ls.patientId, ls.collectedAt, `${ls.panelEn} ${ls.panelAr}`, hasCritical ? 2 : 1, hasCritical);
+      addSignal(
+        ls.patientId,
+        ls.collectedAt,
+        `${ls.panelEn} ${ls.panelAr}`,
+        hasCritical ? 2 : 1,
+        hasCritical,
+      );
     }
     for (const v of visits) {
-      addSignal(v.patientId, v.arrivedAt, `${v.reasonEn} ${v.reasonAr}`, v.isEmergency ? 2 : 1, v.isEmergency);
+      addSignal(
+        v.patientId,
+        v.arrivedAt,
+        `${v.reasonEn} ${v.reasonAr}`,
+        v.isEmergency ? 2 : 1,
+        v.isEmergency,
+      );
     }
 
     const totalBeds = beds.length || 1;
     const occupiedBeds = beds.filter((b) => b.status === 'OCCUPIED').length;
     const bedOccupancyPct = Number(((occupiedBeds / totalBeds) * 100).toFixed(1));
     const lowStockDrugs = drugs.filter((d) => d.quantity <= d.reorderAt);
-    const supplyStressPct = drugs.length > 0 ? Number(((lowStockDrugs.length / drugs.length) * 100).toFixed(1)) : 0;
+    const supplyStressPct =
+      drugs.length > 0 ? Number(((lowStockDrugs.length / drugs.length) * 100).toFixed(1)) : 0;
 
     // Layer 2 & 3: EARS-C2 Z-score, CUSUM anomaly, Rt effective reproduction number & NORI
     const serialIntervalTau = 4.2;
     const regions = Array.from(buckets.values())
       .filter((b) => b.citizens > 0 || b.totalSignals > 0)
       .map((b) => {
-        const baselineWeekly = b.baseline21d > 0 ? b.baseline21d / 3 : Math.max(1.2, b.citizens * 0.45);
+        const baselineWeekly =
+          b.baseline21d > 0 ? b.baseline21d / 3 : Math.max(1.2, b.citizens * 0.45);
         const baselineStd = Math.max(1.1, Math.sqrt(baselineWeekly));
         const recent = Math.max(0, b.recent7d);
         const zScore = Number(((recent - baselineWeekly) / baselineStd).toFixed(2));
@@ -189,8 +314,11 @@ export class EpidemiologyEngineService {
 
         const dailyRecent = recent / 7;
         const dailyPrev = baselineWeekly / 7;
-        const growthRateR = dailyPrev > 0 ? Math.log((dailyRecent + 0.5) / (dailyPrev + 0.5)) / 7 : 0;
-        const effectiveRt = Number(clamp(Math.exp(growthRateR * serialIntervalTau), 0.72, 2.45).toFixed(2));
+        const growthRateR =
+          dailyPrev > 0 ? Math.log((dailyRecent + 0.5) / (dailyPrev + 0.5)) / 7 : 0;
+        const effectiveRt = Number(
+          clamp(Math.exp(growthRateR * serialIntervalTau), 0.72, 2.45).toFixed(2),
+        );
 
         let topSyndrome = SYNDROMES[0];
         let topVal = -1;
@@ -295,7 +423,8 @@ export class EpidemiologyEngineService {
         if (dst.code === src.code) continue;
         const dKm = haversineKm(src.lat, src.lng, dst.lat, dst.lng);
         if (dKm > 380) continue;
-        const gravity = ((src.riskScore * Math.max(1, src.recent7dSignals + 4)) / Math.pow(dKm + 25, 1.35)) * 100;
+        const gravity =
+          ((src.riskScore * Math.max(1, src.recent7dSignals + 4)) / Math.pow(dKm + 25, 1.35)) * 100;
         spilloverCorridors.push({
           fromCode: src.code,
           fromAr: src.ar,
@@ -312,12 +441,17 @@ export class EpidemiologyEngineService {
 
     // Global aggregate syndrome distribution
     const syndromeTotals = SYNDROMES.map((s) => {
-      const count = Array.from(buckets.values()).reduce((sum, b) => sum + b.syndromeCounts[s.key], 0);
+      const count = Array.from(buckets.values()).reduce(
+        (sum, b) => sum + b.syndromeCounts[s.key],
+        0,
+      );
       return { key: s.key, ar: s.ar, en: s.en, count: Number(count.toFixed(1)) };
     }).sort((a, b) => b.count - a.count);
 
     const nationalRiskIndex = regions.length
-      ? Math.round(regions.slice(0, 4).reduce((s, r) => s + r.riskScore, 0) / Math.min(4, regions.length))
+      ? Math.round(
+          regions.slice(0, 4).reduce((s, r) => s + r.riskScore, 0) / Math.min(4, regions.length),
+        )
       : 18;
     const meanRt = regions.length
       ? Number((regions.reduce((s, r) => s + r.effectiveRt, 0) / regions.length).toFixed(2))
@@ -327,7 +461,15 @@ export class EpidemiologyEngineService {
     const focusRegion =
       (focusedNorm ? regions.find((r) => r.code === focusedNorm) : null) ?? regions[0] ?? null;
 
-    const topAlertRegion = regions[0] ?? { code: 'CAIRO', ar: 'القاهرة', en: 'Cairo', riskScore: 22, effectiveRt: 1.02, zScore: 0.9, dominantSyndrome: SYNDROMES[0] };
+    const topAlertRegion = regions[0] ?? {
+      code: 'CAIRO',
+      ar: 'القاهرة',
+      en: 'Cairo',
+      riskScore: 22,
+      effectiveRt: 1.02,
+      zScore: 0.9,
+      dominantSyndrome: SYNDROMES[0],
+    };
 
     const directives = [
       {
@@ -337,18 +479,28 @@ export class EpidemiologyEngineService {
         titleEn: `Elevate Epidemiological Readiness in ${topAlertRegion.en}`,
         rationaleAr: `مؤشر الخطورة المركب (${topAlertRegion.riskScore}/100) مع معامل تكاثر لحظي Rt=${topAlertRegion.effectiveRt} وتصدر متلازمة (${topAlertRegion.dominantSyndrome.ar}).`,
         rationaleEn: `Composite risk index ${topAlertRegion.riskScore}/100 with Rt=${topAlertRegion.effectiveRt} led by ${topAlertRegion.dominantSyndrome.en}.`,
-        actionAr: 'تفعيل فرق التدخل السريع، رفع سحب العينات المعملية التأكيدية، ومراقبة إشغال العناية المركزة يومياً.',
-        actionEn: 'Deploy rapid response clinics, step up confirmatory lab sampling, and audit ICU buffer capacity daily.',
+        actionAr:
+          'تفعيل فرق التدخل السريع، رفع سحب العينات المعملية التأكيدية، ومراقبة إشغال العناية المركزة يومياً.',
+        actionEn:
+          'Deploy rapid response clinics, step up confirmatory lab sampling, and audit ICU buffer capacity daily.',
       },
       {
         priority: lowStockDrugs.length > 0 ? 'HIGH' : 'NORMAL',
         targetGovernorate: 'NATIONAL',
-        titleAr: lowStockDrugs.length > 0 ? `أمر إمداد دوائي عاجل لـ ${lowStockDrugs.length} صنف منخفض الرصيد` : 'تحصين المخزون الدوائي الاستراتيجي لمدة 90 يوماً',
-        titleEn: lowStockDrugs.length > 0 ? `Urgent Drug Replenishment for ${lowStockDrugs.length} Low-Stock Item(s)` : 'Maintain 90-Day Strategic Medical Buffer',
+        titleAr:
+          lowStockDrugs.length > 0
+            ? `أمر إمداد دوائي عاجل لـ ${lowStockDrugs.length} صنف منخفض الرصيد`
+            : 'تحصين المخزون الدوائي الاستراتيجي لمدة 90 يوماً',
+        titleEn:
+          lowStockDrugs.length > 0
+            ? `Urgent Drug Replenishment for ${lowStockDrugs.length} Low-Stock Item(s)`
+            : 'Maintain 90-Day Strategic Medical Buffer',
         rationaleAr: `رصد ${lowStockDrugs.length} صنف تحت حد الأمان الدوائي بنسبة ضغط إمداد ${supplyStressPct}%، بالتوازي مع إشغال أسرة ${bedOccupancyPct}%.`,
         rationaleEn: `${lowStockDrugs.length} inventory item(s) below reorder threshold (${supplyStressPct}% stress); national bed occupancy at ${bedOccupancyPct}%.`,
-        actionAr: 'إعادة توزيع الحصص الدوائية ومضادات العدوى إلى المحافظات الأعلى خطورة قبل ذروة اليوم الـ14.',
-        actionEn: 'Reallocate antimicrobial and critical care stocks toward highest-Rt governorates ahead of Day-14 peak.',
+        actionAr:
+          'إعادة توزيع الحصص الدوائية ومضادات العدوى إلى المحافظات الأعلى خطورة قبل ذروة اليوم الـ14.',
+        actionEn:
+          'Reallocate antimicrobial and critical care stocks toward highest-Rt governorates ahead of Day-14 peak.',
       },
     ];
 
@@ -374,8 +526,9 @@ export class EpidemiologyEngineService {
         availableBloodUnits: bloodUnits,
         lowStockDrugsCount: lowStockDrugs.length,
         supplyStressPct,
-        totalPatientsAnalyzed: patients.length,
-        totalSignalsAnalyzed: prescriptions.length + erCases.length + labSamples.length + visits.length,
+        totalPatientsAnalyzed: totalPatients,
+        totalSignalsAnalyzed:
+          prescriptions.length + erCases.length + labSamples.length + visits.length,
       },
       focusRegion,
       regions,
@@ -386,7 +539,11 @@ export class EpidemiologyEngineService {
     };
   }
 
-  async askStrategicAssistant(prompt: string, locale: 'ar' | 'en' = 'ar', focusGovernorate?: string) {
+  async askStrategicAssistant(
+    prompt: string,
+    locale: 'ar' | 'en' = 'ar',
+    focusGovernorate?: string,
+  ) {
     const forecast = await this.computeStrategicForecast(focusGovernorate);
     const q = prompt.trim();
     const isAr = locale === 'ar';
@@ -454,7 +611,13 @@ export class EpidemiologyEngineService {
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: sysPrompt }] },
-              contents: [{ parts: [{ text: `Question: ${q}\nLive Epidemiological Telemetry: ${contextPayload}` }] }],
+              contents: [
+                {
+                  parts: [
+                    { text: `Question: ${q}\nLive Epidemiological Telemetry: ${contextPayload}` },
+                  ],
+                },
+              ],
               generationConfig: { temperature: 0.25, maxOutputTokens: 900 },
             }),
           },

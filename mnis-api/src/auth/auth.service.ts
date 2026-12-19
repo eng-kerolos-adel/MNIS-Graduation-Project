@@ -1,19 +1,27 @@
-﻿import { BadRequestException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+﻿import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { NotifType, Role } from '@prisma/client';
+import { NotifType, Prisma, Role } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { randomBytes, randomUUID } from 'crypto';
 import { env } from '../config/env';
+import { AuthStateCache } from '../common/auth-state-cache';
+import { AuthAuditService } from '../common/auth-audit.service';
+import { MfaService } from './mfa.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CryptoService } from '../common/crypto.service';
 import { assertPhoneAvailable, maskPhone, normalizePhoneE164 } from '../common/phone.util';
 import { FirebaseAdminService } from '../firebase/firebase-admin.service';
-import { NotificationsService } from '../notifications/notifications.module';
+import { NotificationsService } from '../notifications/notifications.service';
 
-const MAX_FAILS = 5;
-const LOCK_MINUTES = 15;
-
-export interface ClientMeta { ip?: string; userAgent?: string }
+export interface ClientMeta {
+  ip?: string;
+  userAgent?: string;
+}
 
 @Injectable()
 export class AuthService {
@@ -23,34 +31,72 @@ export class AuthService {
     private crypto: CryptoService,
     private firebase: FirebaseAdminService,
     private notifs: NotificationsService,
+    private authCache: AuthStateCache,
+    private authAudit: AuthAuditService,
+    private mfa: MfaService,
   ) {}
 
   async login(identifier: string, password: string, meta: ClientMeta) {
     const id = identifier.trim();
     const include = { patient: { select: { phoneVerifiedAt: true } } };
     const user = /^\d{14}$/.test(id)
-      ? await this.prisma.user.findFirst({ where: { patient: { nationalIdIdx: this.crypto.blindIndex(id) } }, include })
+      ? await this.prisma.user.findFirst({
+          where: { patient: { nationalIdIdx: this.crypto.blindIndex(id) } },
+          include,
+        })
       : await this.prisma.user.findUnique({ where: { email: id.toLowerCase() }, include });
     // Same error for every failure mode: no user enumeration.
     const fail = () => new UnauthorizedException('INVALID_CREDENTIALS');
-    if (!user || !user.isActive) { await argon2.hash(password).catch(() => undefined); throw fail(); }
-    if (user.lockedUntil && user.lockedUntil > new Date()) throw fail();
+    if (!user || !user.isActive) {
+      await argon2.hash(password).catch(() => undefined);
+      this.authAudit.record(null, 'LOGIN_FAILED', { ip: meta.ip });
+      throw fail();
+    }
+    if (user.lockedUntil && user.lockedUntil > new Date()) {
+      this.authAudit.record(user.id, 'LOGIN_LOCKED', { ip: meta.ip });
+      throw fail();
+    }
 
     const ok = await argon2.verify(user.passwordHash, password).catch(() => false);
     if (!ok) {
-      const fails = user.failedLogins + 1;
-      await this.prisma.user.update({
-        where: { id: user.id },
-        data: fails >= MAX_FAILS
-          ? { failedLogins: 0, lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60_000) }
-          : { failedLogins: fails },
-      });
+      await this.authAudit.recordFailure(user.id, 'LOGIN_FAILED', { ip: meta.ip });
       throw fail();
     }
+    // Staff with SMS 2FA: the password alone only earns a short-lived challenge.
+    if (user.mfaEnabled && user.role !== Role.PATIENT) {
+      this.authAudit.record(user.id, 'MFA_CHALLENGE_ISSUED', { ip: meta.ip });
+      return this.mfa.createChallenge(user);
+    }
+    return this.completeLogin(user, meta);
+  }
+
+  /** Second step of a 2FA login: exchanges the challenge + SMS proof (or a recovery code) for tokens. */
+  async completeMfaLogin(
+    mfaToken: string,
+    proof: { firebaseIdToken?: string; recoveryCode?: string },
+    meta: ClientMeta,
+  ) {
+    const userId = await this.mfa.verifyChallenge(mfaToken, proof, { ip: meta.ip });
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { patient: { select: { phoneVerifiedAt: true } } },
+    });
+    if (!user || !user.isActive) throw new UnauthorizedException('INVALID_CREDENTIALS');
+    return this.completeLogin(user, meta);
+  }
+
+  private async completeLogin(
+    user: Prisma.UserGetPayload<{ include: { patient: { select: { phoneVerifiedAt: true } } } }>,
+    meta: ClientMeta,
+  ) {
     if (user.failedLogins || user.lockedUntil) {
-      await this.prisma.user.update({ where: { id: user.id }, data: { failedLogins: 0, lockedUntil: null } });
+      await this.prisma.user.update({
+        where: { id: user.id },
+        data: { failedLogins: 0, lockedUntil: null },
+      });
     }
     const tokens = await this.issue(user.id, user.role, randomUUID(), meta);
+    this.authAudit.record(user.id, 'LOGIN_SUCCESS', { ip: meta.ip });
     return {
       ...tokens,
       user: {
@@ -80,7 +126,10 @@ export class AuthService {
 
   async refresh(rawToken: string | undefined, meta: ClientMeta) {
     if (!rawToken) throw new UnauthorizedException();
-    const row = await this.prisma.refreshToken.findUnique({ where: { tokenHash: this.crypto.sha256(rawToken) }, include: { user: true } });
+    const row = await this.prisma.refreshToken.findUnique({
+      where: { tokenHash: this.crypto.sha256(rawToken) },
+      include: { user: true },
+    });
     if (!row) throw new UnauthorizedException();
     if (row.revokedAt) {
       const elapsedMs = Date.now() - row.revokedAt.getTime();
@@ -96,7 +145,10 @@ export class AuthService {
         }
       }
       // A rotated or logged-out token was presented again => kill the whole family.
-      await this.prisma.refreshToken.updateMany({ where: { familyId: row.familyId, revokedAt: null }, data: { revokedAt: new Date() } });
+      await this.prisma.refreshToken.updateMany({
+        where: { familyId: row.familyId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
       throw new UnauthorizedException();
     }
     if (row.expiresAt < new Date() || !row.user.isActive) throw new UnauthorizedException();
@@ -105,19 +157,39 @@ export class AuthService {
 
   async logout(rawToken: string | undefined) {
     if (!rawToken) return;
-    const row = await this.prisma.refreshToken.findUnique({ where: { tokenHash: this.crypto.sha256(rawToken) } });
-    if (row) await this.prisma.refreshToken.updateMany({ where: { familyId: row.familyId, revokedAt: null }, data: { revokedAt: new Date() } });
+    const row = await this.prisma.refreshToken.findUnique({
+      where: { tokenHash: this.crypto.sha256(rawToken) },
+    });
+    if (row)
+      await this.prisma.refreshToken.updateMany({
+        where: { familyId: row.familyId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
   }
 
   async me(userId: string) {
     const u = await this.prisma.user.findUnique({
       where: { id: userId },
       select: {
-        id: true, email: true, role: true, fullNameEn: true, fullNameAr: true,
-        licenseNo: true, specialityEn: true, specialityAr: true, facilityEn: true, facilityAr: true,
-        governorate: true, city: true, district: true, addressEn: true, addressAr: true,
-        latitude: true, longitude: true,
-        patientId: true, mustChangePassword: true,
+        id: true,
+        email: true,
+        role: true,
+        fullNameEn: true,
+        fullNameAr: true,
+        licenseNo: true,
+        specialityEn: true,
+        specialityAr: true,
+        facilityEn: true,
+        facilityAr: true,
+        governorate: true,
+        city: true,
+        district: true,
+        addressEn: true,
+        addressAr: true,
+        latitude: true,
+        longitude: true,
+        patientId: true,
+        mustChangePassword: true,
         patient: { select: { phoneVerifiedAt: true } },
       },
     });
@@ -215,29 +287,57 @@ export class AuthService {
 
   async changePassword(userId: string, current: string, next: string) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user || !(await argon2.verify(user.passwordHash, current).catch(() => false))) throw new UnauthorizedException('INVALID_CREDENTIALS');
+    if (!user || !(await argon2.verify(user.passwordHash, current).catch(() => false)))
+      throw new UnauthorizedException('INVALID_CREDENTIALS');
     await this.prisma.$transaction([
-      this.prisma.user.update({ where: { id: userId }, data: { passwordHash: await argon2.hash(next), mustChangePassword: false, failedLogins: 0, lockedUntil: null } }),
+      this.prisma.user.update({
+        where: { id: userId },
+        data: {
+          passwordHash: await argon2.hash(next),
+          mustChangePassword: false,
+          failedLogins: 0,
+          lockedUntil: null,
+        },
+      }),
       // Every existing session is signed out; the client must log in again with the new password.
-      this.prisma.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } }),
+      this.prisma.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
     ]);
+    this.authCache.invalidate(userId);
+    this.authAudit.record(userId, 'PASSWORD_CHANGED');
     return { ok: true, reloginRequired: true };
   }
 
-  private async issue(userId: string, role: string, familyId: string, meta: ClientMeta, revokeId?: string) {
-    const accessToken = await this.jwt.signAsync({ sub: userId, role }, { secret: env.JWT_ACCESS_SECRET, expiresIn: env.ACCESS_TTL_SECONDS, algorithm: 'HS256' });
+  private async issue(
+    userId: string,
+    role: string,
+    familyId: string,
+    meta: ClientMeta,
+    revokeId?: string,
+  ) {
+    const accessToken = await this.jwt.signAsync(
+      { sub: userId, role },
+      { secret: env.JWT_ACCESS_SECRET, expiresIn: env.ACCESS_TTL_SECONDS, algorithm: 'HS256' },
+    );
     const refreshToken = randomBytes(48).toString('base64url');
     const createOp = this.prisma.refreshToken.create({
       data: {
-        userId, familyId,
+        userId,
+        familyId,
         tokenHash: this.crypto.sha256(refreshToken),
         expiresAt: new Date(Date.now() + env.REFRESH_TTL_DAYS * 86_400_000),
-        ip: meta.ip?.slice(0, 64), userAgent: meta.userAgent?.slice(0, 200),
+        ip: meta.ip?.slice(0, 64),
+        userAgent: meta.userAgent?.slice(0, 200),
       },
     });
     if (revokeId) {
       await this.prisma.$transaction([
-        this.prisma.refreshToken.update({ where: { id: revokeId }, data: { revokedAt: new Date() } }),
+        this.prisma.refreshToken.update({
+          where: { id: revokeId },
+          data: { revokedAt: new Date() },
+        }),
         createOp,
       ]);
     } else {

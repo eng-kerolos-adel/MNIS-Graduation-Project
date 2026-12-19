@@ -7,9 +7,15 @@ import { Public } from '../common/decorators';
 export class HealthController {
   constructor(private prisma: PrismaService) {}
 
-  @Public() @SkipThrottle() @Get()
+  @Public()
+  @SkipThrottle()
+  @Get()
   async check() {
-    try { await this.prisma.$queryRaw`SELECT 1`; } catch { throw new ServiceUnavailableException('DB_DOWN'); }
+    try {
+      await this.prisma.$queryRaw`SELECT 1`;
+    } catch {
+      throw new ServiceUnavailableException('DB_DOWN');
+    }
     return { status: 'ok' };
   }
 }

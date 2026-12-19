@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useCachedState } from "@/lib/hooks/useCachedState";
 import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import { Siren, HeartPulse, Thermometer, Activity, Wind, Ambulance, Clock, RefreshCw, Plus, CheckCircle2, CreditCard, AlertTriangle } from "lucide-react";
@@ -42,8 +43,8 @@ function ErTriageInner() {
   const searchParams = useSearchParams();
   const urlPatientId = searchParams.get("patientId");
   const ar = locale === "ar";
-  const [cases, setCases] = useState<ERCase[]>([]);
-  const [beds, setBeds] = useState<Bed[]>([]);
+  const [cases, setCases] = useCachedState<ERCase[]>("hospital/er-triage:cases", []);
+  const [beds, setBeds] = useCachedState<Bed[]>("hospital/er-triage:beds", []);
   const [referrals, setReferrals] = useState<Awaited<ReturnType<typeof api.getReferrals>>>([]);
   const [selected, setSelected] = useState<ERCase | null>(null);
   const [bedId, setBedId] = useState("");

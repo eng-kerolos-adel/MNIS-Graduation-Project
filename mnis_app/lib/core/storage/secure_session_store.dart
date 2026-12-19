@@ -24,6 +24,8 @@ class SecureSessionStore {
   static const _kLastLoginUserId = 'mnis.lastLoginUserId';
   static const _kLastLoginNationalId = 'mnis.lastLoginNationalId';
   static const _kLastLoginPassword = 'mnis.lastLoginPassword';
+  static const _kOfflinePrefix = 'mnis.offline.';
+  static const offlineCacheNames = ['prescriptions', 'labResults', 'appointments'];
 
   Future<String?> readRefreshToken() => _storage.read(key: _kRefreshToken);
   Future<void> writeRefreshToken(String token) =>
@@ -44,6 +46,12 @@ class SecureSessionStore {
     final raw = await _storage.read(key: _kEmergencyCachedAt);
     return raw == null ? null : DateTime.tryParse(raw);
   }
+
+  /// Last good copy of a medical list for offline viewing (see MnisRepository).
+  Future<void> writeOfflineCache(String name, String json) =>
+      _storage.write(key: '$_kOfflinePrefix$name', value: json);
+  Future<String?> readOfflineCache(String name) =>
+      _storage.read(key: '$_kOfflinePrefix$name');
 
   Future<void> cacheProfileJson(String json) =>
       _storage.write(key: _kProfileCache, value: json);
@@ -161,6 +169,10 @@ class SecureSessionStore {
   Future<void> clearSession() async {
     await _storage.delete(key: _kRefreshToken);
     await _storage.delete(key: _kProfileCache);
+    // Medical lists cached for offline use belong to this session only.
+    for (final name in offlineCacheNames) {
+      await _storage.delete(key: '$_kOfflinePrefix$name');
+    }
   }
 }
 

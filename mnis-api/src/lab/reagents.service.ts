@@ -64,7 +64,7 @@ export class ReagentsService {
 
   async list() {
     const rows = await this.prisma.reagent.findMany({
-      orderBy: { quantity: 'asc' }
+      orderBy: { quantity: 'asc' },
     });
     return rows.map((r) => ({
       ...r,
@@ -85,8 +85,8 @@ export class ReagentsService {
       data: {
         ...rest,
         catalogNo: catalogNo || code || `RGT-${Date.now().toString().slice(-4)}`,
-        expiryDate: expStr ? new Date(expStr) : null
-      }
+        expiryDate: expStr ? new Date(expStr) : null,
+      },
     });
     return {
       ...created,
@@ -98,13 +98,13 @@ export class ReagentsService {
   async update(id: string, dto: UpdateReagentDto) {
     return this.prisma.reagent.update({
       where: { id },
-      data: dto
+      data: dto,
     });
   }
 
   async remove(id: string) {
     return this.prisma.reagent.delete({
-      where: { id }
+      where: { id },
     });
   }
 }
@@ -119,20 +119,30 @@ export class ReagentsController {
   constructor(private svc: ReagentsService) {}
 
   @Get()
-  list() { return this.svc.list(); }
+  list() {
+    return this.svc.list();
+  }
 
   @Get('alerts')
-  listAlerts() { return this.svc.listAlerts(); }
+  listAlerts() {
+    return this.svc.listAlerts();
+  }
 
   @Post()
   @Roles(Role.LAB_TECH)
-  create(@Body() dto: CreateReagentDto) { return this.svc.create(dto); }
+  create(@Body() dto: CreateReagentDto) {
+    return this.svc.create(dto);
+  }
 
   @Patch(':id')
   @Roles(Role.LAB_TECH)
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateReagentDto) { return this.svc.update(id, dto); }
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateReagentDto) {
+    return this.svc.update(id, dto);
+  }
 
   @Delete(':id')
   @Roles(Role.LAB_TECH)
-  remove(@Param('id', ParseUUIDPipe) id: string) { return this.svc.remove(id); }
+  remove(@Param('id', ParseUUIDPipe) id: string) {
+    return this.svc.remove(id);
+  }
 }

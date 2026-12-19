@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useCachedState } from "@/lib/hooks/useCachedState";
 import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import { TestTubes, Clock, CheckCircle2, Truck, FlaskConical, XCircle, RefreshCw } from "lucide-react";
@@ -58,7 +59,7 @@ function SampleIntakeInner() {
   const searchParams = useSearchParams();
   const initialQuery = searchParams.get("q") ?? "";
   const ar = locale === "ar";
-  const [samples, setSamples] = useState<LabSample[]>([]);
+  const [samples, setSamples] = useCachedState<LabSample[]>("lab/sample-intake:samples", []);
   const [referrals, setReferrals] = useState<Awaited<ReturnType<typeof api.getReferrals>>>([]);
   const [query, setQuery] = useState(initialQuery);
   useEffect(() => {

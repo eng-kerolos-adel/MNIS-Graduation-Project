@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { useCachedState } from "@/lib/hooks/useCachedState";
 import { Package, AlertTriangle, Plus, Minus, RefreshCw } from "lucide-react";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
 import { useToast } from "@/lib/toast/ToastProvider";
@@ -21,8 +22,8 @@ export default function PharmacyInventoryPage() {
   const { push } = useToast();
   const handleError = useApiError();
   const ar = locale === "ar";
-  const [items, setItems] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems, itemsFromCache] = useCachedState<any[]>("pharmacy/inventory:items", []);
+  const [loading, setLoading] = useState(!itemsFromCache);
   const [query, setQuery] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
 

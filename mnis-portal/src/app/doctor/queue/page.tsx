@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCachedState } from "@/lib/hooks/useCachedState";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
@@ -55,13 +56,13 @@ export default function DoctorQueuePage() {
   const { user: me } = useAuth();
   const handleError = useApiError();
   const router = useRouter();
-  const [tickets, setTickets] = useState<QueueTicket[]>([]);
+  const [tickets, setTickets, ticketsFromCache] = useCachedState<QueueTicket[]>("doctor/queue:tickets", []);
   const [doctors, setDoctors] = useState<{ id: string; fullNameEn: string; fullNameAr: string; specialityEn?: string; specialityAr?: string; facilityEn?: string; facilityAr?: string }[]>([]);
   const [queueScope, setQueueScope] = useState<"all" | "mine">("all");
   const [selectedFilterDoctorId, setSelectedFilterDoctorId] = useState<string>("ALL");
   const isGlobalAdmin = false;
   const isClinicalDoctor = !me || me.role === "DOCTOR";
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!ticketsFromCache);
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<QueueTicket | null>(null);

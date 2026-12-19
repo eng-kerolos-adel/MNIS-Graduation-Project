@@ -13,6 +13,7 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role, OrCaseStatus } from '@prisma/client';
 import { IsString, IsOptional, IsEnum, IsUUID, IsNumber } from 'class-validator';
+import { CryptoService } from '../common/crypto.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { Audit, CurrentUser, AuthUser, Roles } from '../common/decorators';
 
@@ -69,7 +70,10 @@ export class UpdateOrCaseDto {
 // --- Service ---
 @Injectable()
 export class OrService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private crypto: CryptoService,
+  ) {}
 
   async listCases(u: AuthUser, date?: string) {
     let whereClause = {};
@@ -86,9 +90,9 @@ export class OrService {
         where: whereClause,
         include: {
           patient: { select: { mti: true, fullNameEn: true, fullNameAr: true } },
-          bed: { select: { wardEn: true, bedNumber: true } }
+          bed: { select: { wardEn: true, bedNumber: true } },
         },
-        orderBy: { scheduledStart: 'asc' }
+        orderBy: { scheduledStart: 'asc' },
       }),
       this.prisma.user.findMany({
         where: { role: 'DOCTOR' },
@@ -99,7 +103,13 @@ export class OrService {
 
     const docMap = new Map(doctors.map((d) => [d.id, d]));
     const mapped = cases.map((c) => {
-      const surgeon = docMap.get(c.surgeonId) || doctors[0] || { id: '', fullNameEn: 'Dr. Tarek El-Masry', fullNameAr: 'د. طارق المصري', facilityEn: null };
+      const surgeon = docMap.get(c.surgeonId) ||
+        doctors[0] || {
+          id: '',
+          fullNameEn: 'Dr. Tarek El-Masry',
+          fullNameAr: 'د. طارق المصري',
+          facilityEn: null,
+        };
       return {
         ...c,
         theaterCode: c.theaterNo || 'OR-01',
@@ -124,10 +134,13 @@ export class OrService {
   }
 
   async createCase(dto: CreateOrCaseDto, createdById: string) {
-    const startStr = dto.scheduledStart || dto.scheduledAt || new Date(Date.now() + 3600000).toISOString();
+    const startStr =
+      dto.scheduledStart || dto.scheduledAt || new Date(Date.now() + 3600000).toISOString();
     const start = new Date(startStr);
     const estMins = dto.estimatedMins || 90;
-    const end = dto.scheduledEnd ? new Date(dto.scheduledEnd) : new Date(start.getTime() + estMins * 60000);
+    const end = dto.scheduledEnd
+      ? new Date(dto.scheduledEnd)
+      : new Date(start.getTime() + estMins * 60000);
     if (start >= end) throw new BadRequestException('scheduledStart must be before scheduledEnd');
 
     const theater = dto.theaterNo || dto.theaterCode || 'OR-01';
@@ -144,13 +157,13 @@ export class OrService {
         scheduledEnd: end,
         anaesthesiaEn: dto.anaesthesiaEn || 'General Anaesthesia',
         anaesthesiaAr: dto.anaesthesiaAr || 'تخدير كلي',
-        notes: dto.notes,
-        createdById
+        notes: this.crypto.sealField(dto.notes),
+        createdById,
       },
       include: {
         patient: { select: { mti: true, fullNameEn: true, fullNameAr: true } },
-        bed: { select: { wardEn: true, bedNumber: true } }
-      }
+        bed: { select: { wardEn: true, bedNumber: true } },
+      },
     });
     return {
       ...created,
@@ -162,7 +175,7 @@ export class OrService {
   async updateCase(id: string, dto: UpdateOrCaseDto) {
     const updated = await this.prisma.orCase.update({
       where: { id },
-      data: dto
+      data: dto,
     });
     return {
       ...updated,

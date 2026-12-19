@@ -5,7 +5,14 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { App, applicationDefault, cert, getApps, initializeApp, ServiceAccount } from 'firebase-admin/app';
+import {
+  App,
+  applicationDefault,
+  cert,
+  getApps,
+  initializeApp,
+  ServiceAccount,
+} from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
@@ -65,7 +72,9 @@ export class FirebaseAdminService implements OnModuleInit {
       process.env.GCLOUD_PROJECT ||
       process.env.GOOGLE_CLOUD_PROJECT ||
       'mnis-egypt-dev';
-    const hasAuthEmulator = Boolean(env.FIREBASE_AUTH_EMULATOR_HOST || process.env.FIREBASE_AUTH_EMULATOR_HOST);
+    const hasAuthEmulator = Boolean(
+      env.FIREBASE_AUTH_EMULATOR_HOST || process.env.FIREBASE_AUTH_EMULATOR_HOST,
+    );
     const existing = getApps()[0];
     if (existing) {
       this.app = existing;
@@ -80,7 +89,9 @@ export class FirebaseAdminService implements OnModuleInit {
 
     const serviceAccount = this.parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT_JSON);
     const hasAdcFile = Boolean(process.env.GOOGLE_APPLICATION_CREDENTIALS);
-    const hasFirestoreEmulator = Boolean(env.FIRESTORE_EMULATOR_HOST || process.env.FIRESTORE_EMULATOR_HOST);
+    const hasFirestoreEmulator = Boolean(
+      env.FIRESTORE_EMULATOR_HOST || process.env.FIRESTORE_EMULATOR_HOST,
+    );
     const isCloudRun = Boolean(
       process.env.K_SERVICE || process.env.CLOUD_RUN_JOB || process.env.FUNCTION_TARGET,
     );
@@ -356,7 +367,9 @@ export class FirebaseAdminService implements OnModuleInit {
             useSmsBotScore: true,
           },
         });
-        this.logger.log('Enabled Firebase Auth Phone reCAPTCHA AUDIT mode for native in-app verification.');
+        this.logger.log(
+          'Enabled Firebase Auth Phone reCAPTCHA AUDIT mode for native in-app verification.',
+        );
       }
     } catch (err) {
       this.logger.warn(`Could not verify/enable Phone reCAPTCHA config: ${(err as Error).message}`);

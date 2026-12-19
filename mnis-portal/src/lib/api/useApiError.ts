@@ -39,6 +39,14 @@ const MESSAGES: Record<string, { en: string; ar: string }> = {
   PHONE_ALREADY_USED: { en: "This mobile number is already registered to another citizen", ar: "رقم الهاتف مسجّل بالفعل لمواطن آخر في المنظومة — لا يمكن تكرار رقم الهاتف" },
   PHONE_VERIFICATION_REQUIRED: { en: "Citizen must confirm their mobile number via SMS first", ar: "يجب على المواطن تأكيد رقم هاتفه عبر رسالة SMS أولاً" },
   NO_ACCOUNT_FOR_PATIENT: { en: "Citizen does not have a mobile account yet", ar: "المواطن لا يملك حساب تطبيق حتى الآن" },
+  INVALID_MFA_CODE: { en: "Incorrect verification code", ar: "رمز التحقق غير صحيح" },
+  MFA_SMS_EXPIRED: { en: "The code expired — request a new one", ar: "انتهت صلاحية الرمز — اطلب رمزاً جديداً" },
+  MFA_CHALLENGE_EXPIRED: { en: "Verification timed out — sign in again", ar: "انتهت مهلة التحقق — سجّل الدخول من جديد" },
+  MFA_PROOF_REQUIRED: { en: "Enter the SMS code or a recovery code", ar: "أدخل رمز الرسالة أو رمز استرداد" },
+  MFA_PHONE_IN_USE: { en: "This number is already used for another staff account", ar: "هذا الرقم مستخدم لحساب موظف آخر" },
+  MFA_STAFF_ONLY: { en: "Two-step verification is for staff accounts", ar: "التحقق بخطوتين متاح لحسابات الكوادر فقط" },
+  MFA_NOT_ENABLED: { en: "Two-step verification is not on", ar: "التحقق بخطوتين غير مفعّل" },
+  SMS_SEND_FAILED: { en: "Couldn't send the text message — try again", ar: "تعذّر إرسال الرسالة — حاول مرة أخرى" },
   NO_DELETION_REQUEST_PENDING: { en: "No pending deletion request exists for this citizen", ar: "لا يوجد طلب حذف معلّق لهذا المواطن" },
 };
 

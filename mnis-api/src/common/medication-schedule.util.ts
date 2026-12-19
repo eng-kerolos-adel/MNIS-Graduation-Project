@@ -27,15 +27,21 @@ export function parseMedicationSchedule(
     timesPerDay = 6;
     intervalHours = 4;
     scheduleTimes = ['06:00', '10:00', '14:00', '18:00', '22:00', '02:00'];
-  } else if (/every\s*6|q6h|qid|كل\s*6|كل\s*ست|4\s*times|4\s*مرات|أربع\s*مرات|1\s*[x×]\s*4/i.test(txt)) {
+  } else if (
+    /every\s*6|q6h|qid|كل\s*6|كل\s*ست|4\s*times|4\s*مرات|أربع\s*مرات|1\s*[x×]\s*4/i.test(txt)
+  ) {
     timesPerDay = 4;
     intervalHours = 6;
     scheduleTimes = ['06:00', '12:00', '18:00', '00:00'];
-  } else if (/every\s*8|q8h|tid|كل\s*8|كل\s*ثمان|3\s*times|3\s*مرات|ثلاث\s*مرات|1\s*[x×]\s*3/i.test(txt)) {
+  } else if (
+    /every\s*8|q8h|tid|كل\s*8|كل\s*ثمان|3\s*times|3\s*مرات|ثلاث\s*مرات|1\s*[x×]\s*3/i.test(txt)
+  ) {
     timesPerDay = 3;
     intervalHours = 8;
     scheduleTimes = ['08:00', '16:00', '00:00'];
-  } else if (/every\s*12|q12h|bid|twice|كل\s*12|مرتين|صباحا\s*ومساء|صباحاً\s*ومساءً|1\s*[x×]\s*2/i.test(txt)) {
+  } else if (
+    /every\s*12|q12h|bid|twice|كل\s*12|مرتين|صباحا\s*ومساء|صباحاً\s*ومساءً|1\s*[x×]\s*2/i.test(txt)
+  ) {
     timesPerDay = 2;
     intervalHours = 12;
     scheduleTimes = ['09:00', '21:00'];

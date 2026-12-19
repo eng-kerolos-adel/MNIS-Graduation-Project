@@ -11,6 +11,7 @@ import {
   Hospital,
   Loader2,
   LogOut,
+  ShieldCheck,
   Menu,
   Pill,
   Plus,
@@ -555,6 +556,14 @@ export function Header({
           <NotificationsDropdown />
           <ThemeToggle />
           <LanguageToggle />
+          <button
+            onClick={() => router.push("/security")}
+            className="flex h-9 w-9 items-center justify-center rounded-lg bg-surface-container-low text-on-surface-variant transition-colors hover:text-primary"
+            aria-label={ar ? "أمان الحساب" : "Account security"}
+            title={ar ? "أمان الحساب والتحقق بخطوتين" : "Account security & two-step verification"}
+          >
+            <ShieldCheck className="h-[18px] w-[18px]" />
+          </button>
           <button
             onClick={async () => {
               await logout();

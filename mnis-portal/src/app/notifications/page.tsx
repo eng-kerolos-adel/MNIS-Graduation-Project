@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useAutoRefresh } from "@/lib/hooks/useAutoRefresh";
 import { useRouter } from "next/navigation";
 import {
   Bell,
@@ -71,15 +72,12 @@ export default function PortalNotificationsPage() {
     }
   }, []);
 
+  useAutoRefresh(load, 20_000);
   useEffect(() => {
     void load();
-    const int = setInterval(load, 6000);
     const onPulse = () => void load();
     window.addEventListener("mnis:refresh-notifs", onPulse);
-    return () => {
-      clearInterval(int);
-      window.removeEventListener("mnis:refresh-notifs", onPulse);
-    };
+    return () => window.removeEventListener("mnis:refresh-notifs", onPulse);
   }, [load]);
 
   async function enableBrowserPermission() {

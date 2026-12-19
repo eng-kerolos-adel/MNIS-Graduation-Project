@@ -15,10 +15,32 @@ export const EGYPT_GOVERNORATES: GovernorateMeta[] = [
     lat: 30.0444,
     lng: 31.2357,
     aliases: [
-      'cairo', 'القاهرة', 'القاهره', 'maadi', 'المعادي', 'nasr city', 'مدينة نصر',
-      'heliopolis', 'مصر الجديدة', 'zamalek', 'الزمالك', 'qasr el-ainy', 'qasr el ainy',
-      'قصر العيني', 'el-kasr', 'downtown', 'وسط البلد', 'shubra', 'شبرا', 'new cairo',
-      'التجمع', 'helwan', 'حلوان', 'ain shams', 'عين شمس', 'dar el-fouad',
+      'cairo',
+      'القاهرة',
+      'القاهره',
+      'maadi',
+      'المعادي',
+      'nasr city',
+      'مدينة نصر',
+      'heliopolis',
+      'مصر الجديدة',
+      'zamalek',
+      'الزمالك',
+      'qasr el-ainy',
+      'qasr el ainy',
+      'قصر العيني',
+      'el-kasr',
+      'downtown',
+      'وسط البلد',
+      'shubra',
+      'شبرا',
+      'new cairo',
+      'التجمع',
+      'helwan',
+      'حلوان',
+      'ain shams',
+      'عين شمس',
+      'dar el-fouad',
     ],
   },
   {
@@ -28,9 +50,24 @@ export const EGYPT_GOVERNORATES: GovernorateMeta[] = [
     lat: 30.0131,
     lng: 31.2089,
     aliases: [
-      'giza', 'الجيزة', 'الجيزه', 'dokki', 'الدقي', 'mohandessin', 'المهندسين',
-      'agouza', 'العجوزة', 'haram', 'الهرم', 'october', '6th of october', 'أكتوبر',
-      'sheikh zayed', 'الشيخ زايد', 'faisal', 'فيصل',
+      'giza',
+      'الجيزة',
+      'الجيزه',
+      'dokki',
+      'الدقي',
+      'mohandessin',
+      'المهندسين',
+      'agouza',
+      'العجوزة',
+      'haram',
+      'الهرم',
+      'october',
+      '6th of october',
+      'أكتوبر',
+      'sheikh zayed',
+      'الشيخ زايد',
+      'faisal',
+      'فيصل',
     ],
   },
   {
@@ -40,9 +77,23 @@ export const EGYPT_GOVERNORATES: GovernorateMeta[] = [
     lat: 31.2001,
     lng: 29.9187,
     aliases: [
-      'alexandria', 'alex', 'الإسكندرية', 'الاسكندرية', 'الاسكندريه', 'smouha', 'سموحة',
-      'sidi gaber', 'سيدي جابر', 'gleem', 'stanley', 'miami', 'ميامي', 'montaza', 'المنتزه',
-      'borg el arab', 'برج العرب',
+      'alexandria',
+      'alex',
+      'الإسكندرية',
+      'الاسكندرية',
+      'الاسكندريه',
+      'smouha',
+      'سموحة',
+      'sidi gaber',
+      'سيدي جابر',
+      'gleem',
+      'stanley',
+      'miami',
+      'ميامي',
+      'montaza',
+      'المنتزه',
+      'borg el arab',
+      'برج العرب',
     ],
   },
   {
@@ -51,7 +102,17 @@ export const EGYPT_GOVERNORATES: GovernorateMeta[] = [
     ar: 'القليوبية',
     lat: 30.4591,
     lng: 31.1786,
-    aliases: ['qalyubia', 'kalyoubia', 'القليوبية', 'بنها', 'banha', 'shubra el-kheima', 'شبرا الخيمة', 'qalyub', 'قليوب'],
+    aliases: [
+      'qalyubia',
+      'kalyoubia',
+      'القليوبية',
+      'بنها',
+      'banha',
+      'shubra el-kheima',
+      'شبرا الخيمة',
+      'qalyub',
+      'قليوب',
+    ],
   },
   {
     code: 'SHARKIA',
@@ -59,7 +120,17 @@ export const EGYPT_GOVERNORATES: GovernorateMeta[] = [
     ar: 'الشرقية',
     lat: 30.5877,
     lng: 31.502,
-    aliases: ['sharqia', 'sharkia', 'الشرقية', 'الشرقيه', 'zagazig', 'الزقازيق', '10th of ramadan', 'العاشر من رمضان', 'bilbeis'],
+    aliases: [
+      'sharqia',
+      'sharkia',
+      'الشرقية',
+      'الشرقيه',
+      'zagazig',
+      'الزقازيق',
+      '10th of ramadan',
+      'العاشر من رمضان',
+      'bilbeis',
+    ],
   },
   {
     code: 'DAKAHLIA',
@@ -67,7 +138,16 @@ export const EGYPT_GOVERNORATES: GovernorateMeta[] = [
     ar: 'الدقهلية',
     lat: 31.0409,
     lng: 31.3785,
-    aliases: ['dakahlia', 'الدقهلية', 'الدقهليه', 'mansoura', 'المنصورة', 'talkha', 'طلخا', 'mit ghamr'],
+    aliases: [
+      'dakahlia',
+      'الدقهلية',
+      'الدقهليه',
+      'mansoura',
+      'المنصورة',
+      'talkha',
+      'طلخا',
+      'mit ghamr',
+    ],
   },
   {
     code: 'GHARBIA',
@@ -75,7 +155,16 @@ export const EGYPT_GOVERNORATES: GovernorateMeta[] = [
     ar: 'الغربية',
     lat: 30.7865,
     lng: 31.0004,
-    aliases: ['gharbia', 'الغربية', 'الغربيه', 'tanta', 'طنطا', 'mahalla', 'المحلة الكبرى', 'kafr el zayat'],
+    aliases: [
+      'gharbia',
+      'الغربية',
+      'الغربيه',
+      'tanta',
+      'طنطا',
+      'mahalla',
+      'المحلة الكبرى',
+      'kafr el zayat',
+    ],
   },
   {
     code: 'MONUFIA',
@@ -83,7 +172,16 @@ export const EGYPT_GOVERNORATES: GovernorateMeta[] = [
     ar: 'المنوفية',
     lat: 30.5503,
     lng: 31.0106,
-    aliases: ['monufia', 'menoufia', 'المنوفية', 'المنوفيه', 'shibin el kom', 'شبين الكوم', 'sadat', 'السادات'],
+    aliases: [
+      'monufia',
+      'menoufia',
+      'المنوفية',
+      'المنوفيه',
+      'shibin el kom',
+      'شبين الكوم',
+      'sadat',
+      'السادات',
+    ],
   },
   {
     code: 'BEHEIRA',
@@ -235,7 +333,16 @@ export const EGYPT_GOVERNORATES: GovernorateMeta[] = [
     ar: 'جنوب سيناء',
     lat: 27.9158,
     lng: 34.3299,
-    aliases: ['south sinai', 'جنوب سيناء', 'sharm', 'sharm el sheikh', 'شرم الشيخ', 'dahab', 'دهب', 'tor'],
+    aliases: [
+      'south sinai',
+      'جنوب سيناء',
+      'sharm',
+      'sharm el sheikh',
+      'شرم الشيخ',
+      'dahab',
+      'دهب',
+      'tor',
+    ],
   },
 ];
 
@@ -254,7 +361,11 @@ export function normalizeGovernorate(raw?: string | null): string | null {
   if (!cleaned) return null;
 
   for (const g of EGYPT_GOVERNORATES) {
-    if (g.code.toLowerCase() === cleaned || cleanGeoText(g.en) === cleaned || cleanGeoText(g.ar) === cleaned) {
+    if (
+      g.code.toLowerCase() === cleaned ||
+      cleanGeoText(g.en) === cleaned ||
+      cleanGeoText(g.ar) === cleaned
+    ) {
       return g.code;
     }
     if (g.aliases.some((a) => cleaned === cleanGeoText(a))) {
@@ -288,7 +399,10 @@ export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: numb
   return Number((R * c).toFixed(2));
 }
 
-export function resolveGovernorateFromCoords(lat: number, lng: number): {
+export function resolveGovernorateFromCoords(
+  lat: number,
+  lng: number,
+): {
   code: string;
   en: string;
   ar: string;

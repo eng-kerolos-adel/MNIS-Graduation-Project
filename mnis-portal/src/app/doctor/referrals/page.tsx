@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { useCachedState } from "@/lib/hooks/useCachedState";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card } from "@/components/ui/Card";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
@@ -17,12 +18,12 @@ export default function DoctorReferralsPage() {
   const pick = (v: Bilingual) => pickBilingual(v, locale);
   const canActOnIncoming = !me || me.role !== "DOCTOR";
 
-  const [referrals, setReferrals] = useState<any[]>([]);
+  const [referrals, setReferrals, referralsFromCache] = useCachedState<any[]>("doctor/referrals:referrals", []);
   const [conditionFlags, setConditionFlags] = useState<ConditionFlagItem[]>([]);
   const [patients, setPatients] = useState<NationalIdentity[]>([]);
   const [labs, setLabs] = useState<{ id: string; nameEn: string; nameAr: string }[]>([]);
   const [hospitals, setHospitals] = useState<{ id: string; nameEn: string; nameAr: string }[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!referralsFromCache);
   const [showAdd, setShowAdd] = useState(false);
   const [filterTarget, setFilterTarget] = useState<string>("ALL");
   const [form, setForm] = useState({
@@ -40,7 +41,7 @@ export default function DoctorReferralsPage() {
   const [toast, setToast] = useState<{ type: "ok" | "err"; msg: string } | null>(null);
 
   const load = async () => {
-    setLoading(true);
+    if (!referralsFromCache) setLoading(true);
     try {
       const isDoc = !me || me.role === "DOCTOR";
       const [refList, queueList, rxList, adminPatients, flagList, labList, hospList] = await Promise.all([

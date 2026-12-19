@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { Eye, EyeOff, Lock, ShieldCheck, User, Siren } from "lucide-react";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
-import { useAuth } from "@/lib/auth/AuthProvider";
+import { useAuth, type MfaChallenge, type SessionUser } from "@/lib/auth/AuthProvider";
+import { MfaLoginStep } from "@/components/auth/MfaLoginStep";
 import { useApiError } from "@/lib/api/useApiError";
 import { homeFor } from "@/lib/nav";
 import { BRAND_LOGO_URL } from "@/lib/assets";
@@ -24,6 +25,7 @@ export default function LoginPage() {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [challenge, setChallenge] = useState<MfaChallenge | null>(null);
   const ar = locale === "ar";
 
   useEffect(() => {
@@ -36,21 +38,35 @@ export default function LoginPage() {
     setBusy(true);
     setNotice(null);
     try {
-      const u = await login(identifier.trim(), password);
-      if (u.role === "PATIENT") {
-        await logout();
-        setNotice(
-          ar
-            ? "هذه البوابة للكوادر الطبية والإدارية فقط. يرجى استخدام تطبيق المواطن على الهاتف."
-            : "This portal is for authorized medical and administrative staff only. Citizens should use the mobile app."
-        );
+      const result = await login(identifier.trim(), password);
+      if (result.status === "mfa") {
+        setChallenge(result.challenge);
+        return;
       }
+      await onSignedIn(result.user);
     } catch (err) {
       handleError(err);
     } finally {
       setBusy(false);
     }
   }
+
+  async function onSignedIn(u: SessionUser) {
+    setChallenge(null);
+    if (u.role === "PATIENT") {
+      await logout();
+      setNotice(
+        ar
+          ? "هذه البوابة للكوادر الطبية والإدارية فقط. يرجى استخدام تطبيق المواطن على الهاتف."
+          : "This portal is for authorized medical and administrative staff only. Citizens should use the mobile app."
+      );
+    }
+  }
+
+  const cancelChallenge = useCallback(() => {
+    setChallenge(null);
+    setPassword("");
+  }, []);
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -77,6 +93,9 @@ export default function LoginPage() {
 
       <main className="flex flex-1 items-center justify-center px-4 pb-12">
         <div className="flex w-full max-w-md flex-col gap-4">
+          {challenge ? (
+            <MfaLoginStep challenge={challenge} onSignedIn={onSignedIn} onCancel={cancelChallenge} />
+          ) : (
           <form
             onSubmit={onSubmit}
             className="flex w-full flex-col gap-5 rounded-2xl border border-outline-variant/40 bg-surface-container-lowest p-7 shadow-level-2"
@@ -151,6 +170,7 @@ export default function LoginPage() {
 
             <p className="text-center text-[11px] text-on-surface-variant">{t("common.poweredBy")}</p>
           </form>
+          )}
         </div>
       </main>
     </div>

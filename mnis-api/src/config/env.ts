@@ -34,5 +34,4 @@ if (!parsed.success) {
 
 export const env = parsed.data;
 export const isProd =
-  env.NODE_ENV === 'production' ||
-  Boolean(process.env.K_SERVICE || process.env.FUNCTION_TARGET);
+  env.NODE_ENV === 'production' || Boolean(process.env.K_SERVICE || process.env.FUNCTION_TARGET);

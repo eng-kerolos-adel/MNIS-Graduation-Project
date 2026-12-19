@@ -14,6 +14,7 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import { IsString, IsUUID, IsOptional, IsInt, Min, Max } from 'class-validator';
+import { CryptoService } from '../common/crypto.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { Audit, CurrentUser, AuthUser, Roles } from '../common/decorators';
 
@@ -59,9 +60,13 @@ export class UploadRadiologyDto {
 // --- Service ---
 @Injectable()
 export class RadiologyService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private crypto: CryptoService,
+  ) {}
 
-  private mapRow(r: any) {
+  private mapRow(row: any) {
+    const r = { ...row, notes: this.crypto.openField(row.notes) };
     const partsEn = (r.titleEn || '').split(' — ');
     const modality = partsEn.length > 1 ? partsEn[0] : 'X-Ray';
     const bodyPartEn = partsEn.length > 1 ? partsEn.slice(1).join(' — ') : r.titleEn;
@@ -88,15 +93,24 @@ export class RadiologyService {
   async listForPatient(patientId: string) {
     const rows = await this.prisma.radiologyUpload.findMany({
       where: { patientId },
-      select: { id: true, titleEn: true, titleAr: true, mimeType: true, fileSizeBytes: true, notes: true, createdAt: true, uploadedById: true },
-      orderBy: { createdAt: 'desc' }
+      select: {
+        id: true,
+        titleEn: true,
+        titleAr: true,
+        mimeType: true,
+        fileSizeBytes: true,
+        notes: true,
+        createdAt: true,
+        uploadedById: true,
+      },
+      orderBy: { createdAt: 'desc' },
     });
     return rows.map((r) => this.mapRow(r));
   }
 
   async getOne(id: string) {
     const r = await this.prisma.radiologyUpload.findUnique({
-      where: { id }
+      where: { id },
     });
     if (!r) throw new NotFoundException('RADIOLOGY_NOT_FOUND');
     return this.mapRow(r);
@@ -108,12 +122,17 @@ export class RadiologyService {
 
     const cleanedB64 = dto.fileBase64.replace(/^data:[^;]+;base64,/, '');
     const actualBytes = Buffer.from(cleanedB64, 'base64').length;
-    if (actualBytes < 1 || actualBytes > 5_500_000) throw new BadRequestException('File too large (max 5MB)');
+    if (actualBytes < 1 || actualBytes > 5_500_000)
+      throw new BadRequestException('File too large (max 5MB)');
 
     const mod = dto.modality || 'X-Ray';
     const titleEn = dto.titleEn || `${mod} — ${dto.bodyPartEn || 'Chest PA'}`;
     const titleAr = dto.titleAr || `${mod} — ${dto.bodyPartAr || 'أشعة صدر أمامية'}`;
-    const notes = dto.notes || (dto.findingsEn || dto.findingsAr ? `${dto.findingsEn || ''} || ${dto.findingsAr || ''}` : null);
+    const notes =
+      dto.notes ||
+      (dto.findingsEn || dto.findingsAr
+        ? `${dto.findingsEn || ''} || ${dto.findingsAr || ''}`
+        : null);
 
     const created = await this.prisma.radiologyUpload.create({
       data: {
@@ -123,9 +142,9 @@ export class RadiologyService {
         titleAr,
         mimeType: dto.mimeType,
         fileSizeBytes: actualBytes,
-        fileBase64: dto.fileBase64,
-        notes
-      }
+        fileBase64: this.crypto.sealField(dto.fileBase64),
+        notes: this.crypto.sealField(notes),
+      },
     });
     return this.mapRow(created);
   }

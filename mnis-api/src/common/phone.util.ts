@@ -13,7 +13,7 @@ export function normalizePhoneE164(raw?: string | null): string | null {
   if (raw === undefined || raw === null) return null;
   const asciiDigits = raw
     .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0));
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
   const cleaned = asciiDigits.trim().replace(/[\s\-().\u200E\u200F\u202A-\u202E]/g, '');
   if (!cleaned) return null;
 

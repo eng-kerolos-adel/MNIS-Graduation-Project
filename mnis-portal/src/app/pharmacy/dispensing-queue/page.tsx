@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCachedState } from "@/lib/hooks/useCachedState";
 import Image from "next/image";
 import { PackageCheck, CheckCircle2, ShieldAlert, Package, ShieldCheck, RefreshCw } from "lucide-react";
 import { useAutoRefresh } from "@/lib/hooks/useAutoRefresh";
@@ -41,7 +42,7 @@ export default function DispensingQueuePage() {
   const { push } = useToast();
   const handleError = useApiError();
   const ar = locale === "ar";
-  const [items, setItems] = useState<Prescription[]>([]);
+  const [items, setItems] = useCachedState<Prescription[]>("pharmacy/dispensing-queue:items", []);
   const [referrals, setReferrals] = useState<Awaited<ReturnType<typeof api.getReferrals>>>([]);
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<"queue" | "history">("queue");

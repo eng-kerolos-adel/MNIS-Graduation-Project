@@ -100,7 +100,21 @@ export function refreshSession(): Promise<boolean> {
   return refreshing;
 }
 
-export async function request<T>(path: string, opts: { method?: string; body?: unknown } = {}, retry = true): Promise<T> {
+/** Identical GETs issued at the same time (e.g. header badge + page) share a single network call. */
+const inflightGets = new Map<string, Promise<unknown>>();
+
+export function request<T>(path: string, opts: { method?: string; body?: unknown } = {}, retry = true): Promise<T> {
+  if ((opts.method ?? "GET") !== "GET" || !retry) return send<T>(path, opts, retry);
+  const key = `${getAccessToken() ?? ""}|${path}`;
+  const running = inflightGets.get(key);
+  // Each caller gets its own copy so one screen mutating the result cannot affect another.
+  if (running) return running.then((v) => (v === undefined ? v : structuredClone(v))) as Promise<T>;
+  const p = send<T>(path, opts, retry).finally(() => inflightGets.delete(key));
+  inflightGets.set(key, p);
+  return p;
+}
+
+async function send<T>(path: string, opts: { method?: string; body?: unknown }, retry: boolean): Promise<T> {
   const token = getAccessToken();
   const res = await fetch(`/v1${path}`, {
     method: opts.method ?? "GET",
@@ -109,7 +123,9 @@ export async function request<T>(path: string, opts: { method?: string; body?: u
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
 
-  if (res.status === 401 && retry && !path.startsWith("/auth/login")) {
+  // Sign-in steps answer 401 for wrong credentials/codes: never treat that as an expired session.
+  const isSignInStep = path.startsWith("/auth/login") || path.startsWith("/auth/mfa/verify");
+  if (res.status === 401 && retry && !isSignInStep) {
     if (await refreshSession()) return request<T>(path, opts, false);
     onUnauthorized?.();
   }

@@ -1,12 +1,25 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { NotifType, Prisma, Role, Sex } from '@prisma/client';
 import { randomBytes } from 'crypto';
-import { IsBoolean, IsDateString, IsEnum, IsOptional, IsString, Length, Matches, MaxLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsDateString,
+  IsEnum,
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+  MaxLength,
+} from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service';
 import { CryptoService } from '../common/crypto.service';
-import { assertPhoneAvailable, normalizePhoneE164, rethrowPhoneConflict } from '../common/phone.util';
+import {
+  assertPhoneAvailable,
+  normalizePhoneE164,
+  rethrowPhoneConflict,
+} from '../common/phone.util';
 import { PATIENT_PUBLIC_SELECT } from './patient.select';
-import { NotificationsService } from '../notifications/notifications.module';
+import { NotificationsService } from '../notifications/notifications.service';
 
 export class CreatePatientDto {
   @Matches(/^\d{14}$/, { message: 'nationalId must be 14 digits' }) nationalId: string;

@@ -1,6 +1,10 @@
+import 'dart:convert';
+
 import '../models/appointment_models.dart';
 import '../models/models.dart';
+import '../storage/secure_session_store.dart';
 import 'api_client.dart';
+import 'api_exception.dart';
 
 /// One typed method per backend endpoint the citizen app uses. Screens never
 /// call [ApiClient] directly — everything goes through here so the JSON shape
@@ -12,6 +16,26 @@ class MnisRepository {
   Map<String, dynamic> _asMap(dynamic j) => (j as Map).cast<String, dynamic>();
   List<Map<String, dynamic>> _asList(dynamic j) =>
       (j as List).map((e) => (e as Map).cast<String, dynamic>()).toList();
+
+  /// GETs a list and keeps the last good copy (encrypted, wiped on logout) so
+  /// the screen still opens without signal. Only a network failure falls back
+  /// to the copy; server errors (401/403/...) are never masked.
+  Future<List<Map<String, dynamic>>> _offlineList(
+    String path,
+    String cacheName,
+  ) async {
+    try {
+      final list = await _api.get(path, _asList);
+      await SecureSessionStore.instance
+          .writeOfflineCache(cacheName, jsonEncode(list));
+      return list;
+    } on ApiException catch (e) {
+      if (!e.isNetworkError) rethrow;
+      final cached = await SecureSessionStore.instance.readOfflineCache(cacheName);
+      if (cached == null) rethrow;
+      return _asList(jsonDecode(cached));
+    }
+  }
 
   // ── Auth ───────────────────────────────────────────────────────────────
   Future<({String accessToken, String? refreshToken, SessionUser user})>
@@ -66,13 +90,13 @@ class MnisRepository {
   Future<EmergencyCard> emergencyCard() async =>
       EmergencyCard.fromJson(await _api.get('/me/card', _asMap));
 
-  Future<List<PrescriptionModel>> prescriptions() async => (await _api
-          .get('/me/prescriptions', _asList))
-      .map(PrescriptionModel.fromJson)
-      .toList();
+  Future<List<PrescriptionModel>> prescriptions() async =>
+      (await _offlineList('/me/prescriptions', 'prescriptions'))
+          .map(PrescriptionModel.fromJson)
+          .toList();
 
   Future<List<LabResultPanel>> labResults() async =>
-      (await _api.get('/me/lab-results', _asList))
+      (await _offlineList('/me/lab-results', 'labResults'))
           .map(LabResultPanel.fromJson)
           .toList();
 
@@ -81,7 +105,7 @@ class MnisRepository {
 
   // ── Appointments ──────────────────────────────────────────────────────
   Future<List<AppointmentModel>> appointments() async =>
-      (await _api.get('/me/appointments', _asList))
+      (await _offlineList('/me/appointments', 'appointments'))
           .map(AppointmentModel.fromJson)
           .toList();
 

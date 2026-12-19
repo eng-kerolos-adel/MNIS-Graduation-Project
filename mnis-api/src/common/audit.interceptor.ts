@@ -1,17 +1,16 @@
-import { CallHandler, ExecutionContext, Injectable, Logger, NestInterceptor } from '@nestjs/common';
+import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Observable, map, tap } from 'rxjs';
-import { PrismaService } from '../prisma/prisma.service';
-import { CryptoService } from './crypto.service';
+import { AuditWriter } from './audit-writer.service';
+import { CryptoService, SEALED_PREFIX } from './crypto.service';
 import { AUDIT_RESOURCE } from './decorators';
 
 /** Records who touched what (metadata only — never request/response bodies) for every authenticated call,
  *  and transparently decrypts `nationalIdEnc` -> `nationalId` on any patient object in the response. */
 @Injectable()
 export class AuditInterceptor implements NestInterceptor {
-  private readonly logger = new Logger('Audit');
   constructor(
-    private prisma: PrismaService,
+    private auditWriter: AuditWriter,
     private reflector: Reflector,
     private crypto: CryptoService,
   ) {}
@@ -53,6 +52,14 @@ export class AuditInterceptor implements NestInterceptor {
       if (k === 'nationalIdIdx') {
         continue;
       }
+      if (typeof v === 'string' && v.startsWith(SEALED_PREFIX)) {
+        try {
+          out[k] = this.crypto.openField(v);
+        } catch {
+          out[k] = null; // never leak ciphertext; an unreadable field is returned empty
+        }
+        continue;
+      }
       out[k] = this.hydrateNationalId(v, role, seen);
     }
     return out;
@@ -61,23 +68,24 @@ export class AuditInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const req = context.switchToHttp().getRequest();
     const res = context.switchToHttp().getResponse();
-    const resourceType = this.reflector.getAllAndOverride<string>(AUDIT_RESOURCE, [context.getHandler(), context.getClass()]);
+    const resourceType = this.reflector.getAllAndOverride<string>(AUDIT_RESOURCE, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
     const write = (status: number) => {
       if (!req.user) return;
-      this.prisma.auditLog
-        .create({
-          data: {
-            userId: req.user.id,
-            role: req.user.role,
-            method: req.method,
-            path: String(req.originalUrl ?? req.url).split('?')[0].slice(0, 300),
-            resourceType: resourceType ?? null,
-            resourceId: req.params?.id ?? req.params?.patientId ?? req.params?.docId ?? null,
-            statusCode: status,
-            ip: req.ip ?? null,
-          },
-        })
-        .catch((e) => this.logger.error(`audit write failed: ${e?.message}`));
+      this.auditWriter.enqueue({
+        userId: req.user.id,
+        role: req.user.role,
+        method: req.method,
+        path: String(req.originalUrl ?? req.url)
+          .split('?')[0]
+          .slice(0, 300),
+        resourceType: resourceType ?? null,
+        resourceId: req.params?.id ?? req.params?.patientId ?? req.params?.docId ?? null,
+        statusCode: status,
+        ip: req.ip ?? null,
+      });
     };
     return next.handle().pipe(
       map((data) => this.hydrateNationalId(data, req.user?.role)),

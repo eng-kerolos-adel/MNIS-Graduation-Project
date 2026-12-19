@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { useCachedState } from "@/lib/hooks/useCachedState";
 import { Map, AlertCircle, HeartPulse } from "lucide-react";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
 import { useApiError } from "@/lib/api/useApiError";
@@ -16,12 +17,12 @@ export default function GisEpidemiologyPage() {
   const ar = locale === "ar";
   const handleError = useApiError();
 
-  const [data, setData] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [data, setData, dataFromCache] = useCachedState<any[]>("analytics/gis-epidemiology:data", []);
+  const [loading, setLoading] = useState(!dataFromCache);
 
   const load = useCallback(async () => {
     try {
-      setLoading(true);
+      if (!dataFromCache) setLoading(true);
       const res = await api.getAnalyticsGis();
       // Sort by highest chronic conditions count
       res.sort((a: any, b: any) => b.chronicConditionsCount - a.chronicConditionsCount);

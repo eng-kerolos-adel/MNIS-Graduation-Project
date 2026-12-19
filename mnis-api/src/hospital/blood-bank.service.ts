@@ -61,7 +61,10 @@ export class UpdateBloodUnitDto {
 // --- Service ---
 @Injectable()
 export class BloodBankService {
-  constructor(private prisma: PrismaService, private crypto: CryptoService) {}
+  constructor(
+    private prisma: PrismaService,
+    private crypto: CryptoService,
+  ) {}
 
   private mapUnit(u: any) {
     let component = 'PACKED_RBC';
@@ -84,9 +87,9 @@ export class BloodBankService {
     return this.prisma.bloodUnit.updateMany({
       where: {
         status: BloodUnitStatus.AVAILABLE,
-        expiresAt: { lt: new Date() }
+        expiresAt: { lt: new Date() },
       },
-      data: { status: BloodUnitStatus.EXPIRED }
+      data: { status: BloodUnitStatus.EXPIRED },
     });
   }
 
@@ -95,9 +98,9 @@ export class BloodBankService {
     const rows = await this.prisma.bloodUnit.findMany({
       where: {
         ...(bloodType && { bloodType }),
-        ...(status && { status })
+        ...(status && { status }),
       },
-      orderBy: { expiresAt: 'asc' }
+      orderBy: { expiresAt: 'asc' },
     });
     return rows.map((u) => this.mapUnit(u));
   }
@@ -106,13 +109,13 @@ export class BloodBankService {
     await this.autoExpire();
     const grouped = await this.prisma.bloodUnit.groupBy({
       by: ['bloodType', 'status'],
-      _count: { id: true }
+      _count: { id: true },
     });
 
-    return grouped.map(g => ({
+    return grouped.map((g) => ({
       bloodType: g.bloodType,
       status: g.status,
-      count: g._count.id
+      count: g._count.id,
     }));
   }
 
@@ -128,8 +131,8 @@ export class BloodBankService {
         donorNid: dto.donorNid ? this.crypto.encrypt(dto.donorNid) : undefined,
         notes: `${comp}|${vol}`,
         collectedAt: dto.collectedAt ? new Date(dto.collectedAt) : new Date(),
-        expiresAt: new Date(dto.expiresAt)
-      }
+        expiresAt: new Date(dto.expiresAt),
+      },
     });
     return this.mapUnit(created);
   }
@@ -165,7 +168,7 @@ export class BloodBankService {
 
     const updated = await this.prisma.bloodUnit.update({
       where: { id },
-      data
+      data,
     });
     return this.mapUnit(updated);
   }

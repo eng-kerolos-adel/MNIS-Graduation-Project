@@ -1,6 +1,7 @@
 "use client";
 
 import { doc, onSnapshot, type Timestamp } from "firebase/firestore";
+import { onAuthStateChanged, type Auth } from "firebase/auth";
 import { getFirebaseAuth, getFirebaseDb } from "./client";
 
 export interface LiveQueueSnapshot {
@@ -37,6 +38,24 @@ function toDate(value: unknown): Date | null {
 
 const noop = () => {};
 
+/**
+ * Runs `subscribe` once the staff Firebase session exists and tears it down on sign-out.
+ * The custom-token session is created asynchronously after the MNIS login, so subscribing only
+ * when `currentUser` is already set would silently miss the live channel on first load.
+ */
+function whenSignedIn(auth: Auth, subscribe: () => () => void): () => void {
+  let inner: (() => void) | null = null;
+  const stopAuth = onAuthStateChanged(auth, (u) => {
+    inner?.();
+    inner = u ? subscribe() : null;
+  });
+  return () => {
+    stopAuth();
+    inner?.();
+    inner = null;
+  };
+}
+
 /** Subscribe to zero-PII clinic queue counts (`live_queues/{doctorId}`). */
 export function subscribeLiveQueue(
   doctorId: string,
@@ -44,28 +63,30 @@ export function subscribeLiveQueue(
 ): () => void {
   const db = getFirebaseDb();
   const auth = getFirebaseAuth();
-  if (!db || !auth?.currentUser || !doctorId) return noop;
+  if (!db || !auth || !doctorId) return noop;
 
-  return onSnapshot(
-    doc(db, "live_queues", doctorId),
-    (snapshot) => {
-      if (!snapshot.exists()) {
+  return whenSignedIn(auth, () =>
+    onSnapshot(
+      doc(db, "live_queues", doctorId),
+      (snapshot) => {
+        if (!snapshot.exists()) {
+          onData(null);
+          return;
+        }
+        const d = snapshot.data();
+        onData({
+          doctorId: String(d.doctorId ?? doctorId),
+          facilityKey: String(d.facilityKey ?? "national"),
+          currentTicketNo: typeof d.currentTicketNo === "string" ? d.currentTicketNo : null,
+          waitingCount: Number(d.waitingCount ?? 0),
+          emergencyWaitingCount: Number(d.emergencyWaitingCount ?? 0),
+          updatedAt: toDate(d.updatedAt),
+        });
+      },
+      () => {
         onData(null);
-        return;
-      }
-      const d = snapshot.data();
-      onData({
-        doctorId: String(d.doctorId ?? doctorId),
-        facilityKey: String(d.facilityKey ?? "national"),
-        currentTicketNo: typeof d.currentTicketNo === "string" ? d.currentTicketNo : null,
-        waitingCount: Number(d.waitingCount ?? 0),
-        emergencyWaitingCount: Number(d.emergencyWaitingCount ?? 0),
-        updatedAt: toDate(d.updatedAt),
-      });
-    },
-    () => {
-      onData(null);
-    },
+      },
+    ),
   );
 }
 
@@ -76,28 +97,30 @@ export function subscribeLiveEr(
 ): () => void {
   const db = getFirebaseDb();
   const auth = getFirebaseAuth();
-  if (!db || !auth?.currentUser || !facilityKey) return noop;
+  if (!db || !auth || !facilityKey) return noop;
 
-  return onSnapshot(
-    doc(db, "live_er", facilityKey),
-    (snapshot) => {
-      if (!snapshot.exists()) {
+  return whenSignedIn(auth, () =>
+    onSnapshot(
+      doc(db, "live_er", facilityKey),
+      (snapshot) => {
+        if (!snapshot.exists()) {
+          onData(null);
+          return;
+        }
+        const d = snapshot.data();
+        onData({
+          facilityKey: String(d.facilityKey ?? facilityKey),
+          availableBeds: Number(d.availableBeds ?? 0),
+          occupiedBeds: Number(d.occupiedBeds ?? 0),
+          erWaiting: Number(d.erWaiting ?? 0),
+          erCritical: Number(d.erCritical ?? 0),
+          updatedAt: toDate(d.updatedAt),
+        });
+      },
+      () => {
         onData(null);
-        return;
-      }
-      const d = snapshot.data();
-      onData({
-        facilityKey: String(d.facilityKey ?? facilityKey),
-        availableBeds: Number(d.availableBeds ?? 0),
-        occupiedBeds: Number(d.occupiedBeds ?? 0),
-        erWaiting: Number(d.erWaiting ?? 0),
-        erCritical: Number(d.erCritical ?? 0),
-        updatedAt: toDate(d.updatedAt),
-      });
-    },
-    () => {
-      onData(null);
-    },
+      },
+    ),
   );
 }
 
@@ -108,25 +131,27 @@ export function subscribeUserSignal(
 ): () => void {
   const db = getFirebaseDb();
   const auth = getFirebaseAuth();
-  if (!db || !auth?.currentUser || !userId) return noop;
+  if (!db || !auth || !userId) return noop;
 
-  return onSnapshot(
-    doc(db, "user_signals", userId),
-    (snapshot) => {
-      if (!snapshot.exists()) {
+  return whenSignedIn(auth, () =>
+    onSnapshot(
+      doc(db, "user_signals", userId),
+      (snapshot) => {
+        if (!snapshot.exists()) {
+          onData(null);
+          return;
+        }
+        const d = snapshot.data();
+        onData({
+          uid: String(d.uid ?? userId),
+          lastEventType: String(d.lastEventType ?? ""),
+          unreadCount: Number(d.unreadCount ?? 0),
+          updatedAt: toDate(d.updatedAt),
+        });
+      },
+      () => {
         onData(null);
-        return;
-      }
-      const d = snapshot.data();
-      onData({
-        uid: String(d.uid ?? userId),
-        lastEventType: String(d.lastEventType ?? ""),
-        unreadCount: Number(d.unreadCount ?? 0),
-        updatedAt: toDate(d.updatedAt),
-      });
-    },
-    () => {
-      onData(null);
-    },
+      },
+    ),
   );
 }

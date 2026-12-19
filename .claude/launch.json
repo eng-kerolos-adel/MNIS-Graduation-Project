@@ -1,0 +1,43 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "mnis-api",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "mnis-api",
+        "run",
+        "start:dev"
+      ],
+      "port": 3001
+    },
+    {
+      "name": "mnis-portal",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "mnis-portal",
+        "run",
+        "dev"
+      ],
+      "port": 3000
+    },
+    {
+      "name": "mnis-app-web",
+      "runtimeExecutable": "flutter",
+      "runtimeArgs": [
+        "run",
+        "-d",
+        "web-server",
+        "--web-port",
+        "5050",
+        "--web-hostname",
+        "localhost",
+        "--dart-define=API_BASE_URL=http://localhost:3001"
+      ],
+      "cwd": "mnis_app",
+      "port": 5050
+    }
+  ]
+}

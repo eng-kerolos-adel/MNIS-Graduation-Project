@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCachedState } from "@/lib/hooks/useCachedState";
 import {
   Activity,
   AlertTriangle,
@@ -32,8 +33,8 @@ export default function AiStrategistPage() {
   const handleError = useApiError();
   const ar = locale === "ar";
 
-  const [forecast, setForecast] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const [forecast, setForecast, forecastFromCache] = useCachedState<any>("analytics/ai-strategist:forecast", null);
+  const [loading, setLoading] = useState(!forecastFromCache);
   const [selectedGov, setSelectedGov] = useState<string>("");
 
   const [prompt, setPrompt] = useState("");

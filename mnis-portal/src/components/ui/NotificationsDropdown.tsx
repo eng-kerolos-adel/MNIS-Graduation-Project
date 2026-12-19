@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAutoRefresh } from "@/lib/hooks/useAutoRefresh";
 import { useRouter } from "next/navigation";
 import { Bell, BellRing, CheckCheck, CheckCircle2, Clock, ExternalLink, ListFilter, Siren } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthProvider";
@@ -17,6 +18,8 @@ import {
 } from "@/lib/notifications/browserNotifications";
 import { cn } from "@/lib/utils/cn";
 import { formatDate, formatTime } from "@/lib/utils/format";
+
+const NOTIFICATIONS_FALLBACK_POLL_MS = 20_000;
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -91,14 +94,15 @@ export function NotificationsDropdown() {
     }
   }, [user, open, ar, push, router]);
 
+  // New notifications arrive instantly through the Firestore user signal; polling is only a
+  // safety net, runs while the tab is visible, and refreshes as soon as the user returns.
+  useAutoRefresh(fetchNotifs, NOTIFICATIONS_FALLBACK_POLL_MS);
   useEffect(() => {
     void fetchNotifs();
-    const int = setInterval(fetchNotifs, 5000);
     const onPulse = () => void fetchNotifs();
     window.addEventListener("mnis:refresh-notifs", onPulse);
     const unsub = user?.id ? subscribeUserSignal(user.id, () => void fetchNotifs()) : () => {};
     return () => {
-      clearInterval(int);
       window.removeEventListener("mnis:refresh-notifs", onPulse);
       unsub();
     };

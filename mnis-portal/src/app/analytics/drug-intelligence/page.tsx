@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { useCachedState } from "@/lib/hooks/useCachedState";
 import { Pill, TrendingUp, CheckSquare, Activity } from "lucide-react";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
 import { useApiError } from "@/lib/api/useApiError";
@@ -15,12 +16,12 @@ export default function DrugIntelligencePage() {
   const ar = locale === "ar";
   const handleError = useApiError();
 
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData, dataFromCache] = useCachedState<any>("analytics/drug-intelligence:data", null);
+  const [loading, setLoading] = useState(!dataFromCache);
 
   const load = useCallback(async () => {
     try {
-      setLoading(true);
+      if (!dataFromCache) setLoading(true);
       const res = await api.getAnalyticsDrugIntel();
       setData(res);
     } catch (e) {

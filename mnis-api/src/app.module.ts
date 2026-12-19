@@ -1,11 +1,13 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { PrismaModule } from './prisma/prisma.module';
 import { CryptoModule } from './common/crypto.service';
+import { AuthStateCacheModule } from './common/auth-state-cache';
 import { FirebaseModule } from './firebase/firebase.module';
-import { JwtAuthGuard, RolesGuard } from './common/guards';
+import { JwtAuthGuard, RolesGuard, UserThrottlerGuard } from './common/guards';
 import { AuditInterceptor } from './common/audit.interceptor';
+import { AuditModule } from './common/auth-audit.service';
 import { AllExceptionsFilter } from './common/http-exception.filter';
 import { AuthModule } from './auth/auth.module';
 import { PatientsModule } from './patients/patients.module';
@@ -28,17 +30,33 @@ import { HealthController } from './health/health.controller';
 @Module({
   imports: [
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
-    PrismaModule, CryptoModule, FirebaseModule, AuthModule, PatientsModule, QueueModule,
-    PrescriptionsModule, LabModule, HospitalModule, AnalyticsModule,
-    AdminModule, ReceptionModule, MeModule, AppointmentsModule,
-    ReferralsModule, NfcCardsModule, DoctorScheduleModule, PharmacyModule,
-    NotificationsModule
+    PrismaModule,
+    CryptoModule,
+    AuthStateCacheModule,
+    AuditModule,
+    FirebaseModule,
+    AuthModule,
+    PatientsModule,
+    QueueModule,
+    PrescriptionsModule,
+    LabModule,
+    HospitalModule,
+    AnalyticsModule,
+    AdminModule,
+    ReceptionModule,
+    MeModule,
+    AppointmentsModule,
+    ReferralsModule,
+    NfcCardsModule,
+    DoctorScheduleModule,
+    PharmacyModule,
+    NotificationsModule,
   ],
   controllers: [HealthController],
   providers: [
-    // Order matters: throttle -> authenticate -> authorise.
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    // Order matters: authenticate -> throttle (per user, or per IP when anonymous) -> authorise.
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: UserThrottlerGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },

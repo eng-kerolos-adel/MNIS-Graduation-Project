@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { useCachedState } from "@/lib/hooks/useCachedState";
 import {
   Activity,
   ShieldCheck,
@@ -39,13 +40,13 @@ export default function MohpStrategicDecisionsPage() {
   const { push } = useToast();
   const handleError = useApiError();
 
-  const [data, setData] = useState<any>(null);
+  const [data, setData, dataFromCache] = useCachedState<any>("analytics/ministries:data", null);
   const [pendingDeletions, setPendingDeletions] = useState<NationalIdentity[]>([]);
   const [delBusyId, setDelBusyId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!dataFromCache);
 
   const loadData = useCallback(async () => {
-    setLoading(true);
+    if (!dataFromCache) setLoading(true);
     try {
       const [res, dels] = await Promise.all([
         api.getQuadMinistries(),

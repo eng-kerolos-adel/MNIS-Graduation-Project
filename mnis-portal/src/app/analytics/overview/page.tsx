@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useCachedState } from "@/lib/hooks/useCachedState";
 import { Gauge, ShieldCheck, BedDouble, Siren, PackageCheck, TestTubes, Users, RefreshCw } from "lucide-react";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
 import { useApiError } from "@/lib/api/useApiError";
@@ -24,7 +25,7 @@ export default function AnalyticsOverviewPage() {
   const { locale } = useLocale();
   const handleError = useApiError();
   const ar = locale === "ar";
-  const [k, setK] = useState<Kpis | null>(null);
+  const [k, setK] = useCachedState<Kpis | null>("analytics/overview:k", null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCachedState } from "@/lib/hooks/useCachedState";
 import { BedDouble, HeartPulse, Sparkles, ShieldAlert } from "lucide-react";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
 import { useAuth } from "@/lib/auth/AuthProvider";
@@ -37,7 +38,7 @@ export default function BedsIcuPage() {
   const { user: me } = useAuth();
   const { push } = useToast();
   const handleError = useApiError();
-  const [beds, setBeds] = useState<Bed[]>([]);
+  const [beds, setBeds] = useCachedState<Bed[]>("hospital/beds-icu:beds", []);
   const [wardFilter, setWardFilter] = useState<string>("all");
 
   const load = useCallback(async () => { try { setBeds(await api.getBeds()); } catch (e) { handleError(e); } }, [handleError]);

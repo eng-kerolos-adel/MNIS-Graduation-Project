@@ -4,6 +4,7 @@ import { ExpressAdapter, NestExpressApplication } from '@nestjs/platform-express
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { onRequest } from 'firebase-functions/v2/https';
 import { AppModule } from './app.module';
+import { AuditWriter } from './common/audit-writer.service';
 import { configureApp } from './configure-app';
 
 const expressServer = express();
@@ -37,6 +38,7 @@ expressServer.use((req: Request, res: Response, next: NextFunction) => {
 });
 
 let initPromise: Promise<void> | null = null;
+let auditWriter: AuditWriter | null = null;
 
 function ensureInitialized(): Promise<void> {
   if (!initPromise) {
@@ -48,6 +50,7 @@ function ensureInitialized(): Promise<void> {
       );
       configureApp(app, { skipBodyParser: true });
       await app.init();
+      auditWriter = app.get(AuditWriter);
     })().catch((err) => {
       initPromise = null;
       throw err;
@@ -66,6 +69,16 @@ export const mnisApi = onRequest(
   },
   async (req, res) => {
     await ensureInitialized();
+    // Cloud Functions stops giving the instance CPU once the response is sent, and may shut it
+    // down without a shutdown hook. Write this request's queued audit rows *before* the
+    // response is released, so audit entries can never be lost to an idle or recycled instance.
+    const end = res.end.bind(res) as (...args: unknown[]) => typeof res;
+    res.end = ((...args: unknown[]) => {
+      const writer = auditWriter;
+      if (!writer) return end(...args);
+      void writer.flush().finally(() => end(...args));
+      return res;
+    }) as typeof res.end;
     expressServer(req, res);
   },
 );

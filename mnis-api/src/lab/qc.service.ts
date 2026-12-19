@@ -67,19 +67,20 @@ export class QcService {
   async listInstruments() {
     const instruments = await this.prisma.labInstrument.findMany({
       include: {
-        calibrations: { orderBy: { performedAt: 'desc' }, take: 5 }
-      }
+        calibrations: { orderBy: { performedAt: 'desc' }, take: 5 },
+      },
     });
 
     const now = new Date();
     return instruments.map((inst, idx) => {
       const lastCalib = inst.calibrations[0];
       const isOverdue = lastCalib ? lastCalib.nextDueAt < now : false;
-      const status = !inst.isActive || lastCalib?.result === 'FAIL'
-        ? 'MAINTENANCE'
-        : isOverdue
-          ? 'CALIBRATING'
-          : 'ONLINE';
+      const status =
+        !inst.isActive || lastCalib?.result === 'FAIL'
+          ? 'MAINTENANCE'
+          : isOverdue
+            ? 'CALIBRATING'
+            : 'ONLINE';
       return {
         ...inst,
         code: inst.serialNo || `ANL-0${idx + 1}`,
@@ -89,7 +90,7 @@ export class QcService {
         nextCalibration: lastCalib?.nextDueAt || null,
         lastCalibrationDate: lastCalib?.performedAt || null,
         nextDueAt: lastCalib?.nextDueAt || null,
-        isOverdue
+        isOverdue,
       };
     });
   }
@@ -102,7 +103,7 @@ export class QcService {
         serialNo: serialNo || code || `ANL-${Date.now().toString().slice(-3)}`,
         locationEn: locationEn || model || 'Central Lab Wing A',
         locationAr: locationAr || model || 'المعمل المركزي جـناح أ',
-      }
+      },
     });
     const nextDue = new Date();
     nextDue.setDate(nextDue.getDate() + (inst.calibIntervalDays || 30));
@@ -121,14 +122,14 @@ export class QcService {
   async updateInstrument(id: string, data: UpdateInstrumentDto) {
     return this.prisma.labInstrument.update({
       where: { id },
-      data
+      data,
     });
   }
 
   async getCalibrations(instrumentId: string) {
     return this.prisma.calibrationRecord.findMany({
       where: { instrumentId },
-      orderBy: { performedAt: 'desc' }
+      orderBy: { performedAt: 'desc' },
     });
   }
 
@@ -145,8 +146,8 @@ export class QcService {
         performedById: userId,
         nextDueAt: nextDue,
         result: dto.result,
-        notes: dto.notes
-      }
+        notes: dto.notes,
+      },
     });
   }
 }
@@ -161,19 +162,31 @@ export class QcController {
   constructor(private svc: QcService) {}
 
   @Get()
-  list() { return this.svc.listInstruments(); }
+  list() {
+    return this.svc.listInstruments();
+  }
 
   @Post()
-  create(@Body() dto: CreateInstrumentDto, @CurrentUser() user: AuthUser) { return this.svc.createInstrument(dto, user.id); }
+  create(@Body() dto: CreateInstrumentDto, @CurrentUser() user: AuthUser) {
+    return this.svc.createInstrument(dto, user.id);
+  }
 
   @Patch(':id')
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateInstrumentDto) { return this.svc.updateInstrument(id, dto); }
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateInstrumentDto) {
+    return this.svc.updateInstrument(id, dto);
+  }
 
   @Get(':id/calibrations')
-  getCalibrations(@Param('id', ParseUUIDPipe) id: string) { return this.svc.getCalibrations(id); }
+  getCalibrations(@Param('id', ParseUUIDPipe) id: string) {
+    return this.svc.getCalibrations(id);
+  }
 
   @Post(':id/calibrations')
-  addCalibration(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateCalibrationDto, @CurrentUser() user: AuthUser) {
+  addCalibration(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateCalibrationDto,
+    @CurrentUser() user: AuthUser,
+  ) {
     return this.svc.addCalibration(id, dto, user.id);
   }
 }

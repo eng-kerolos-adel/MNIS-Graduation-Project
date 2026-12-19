@@ -121,16 +121,16 @@ enum ReferralTarget {
 }
 
 enum ReferralUrgency {
-  ROUTINE    // goes into review queue
-  CRITICAL   // becomes immediate ER case
+  ROUTINE // goes into review queue
+  CRITICAL // becomes immediate ER case
 }
 
 enum ReferralStatus {
-  PENDING      // sent, not yet acted on
-  ACCEPTED     // receiving dept accepted
-  REJECTED     // receiving dept rejected
-  COMPLETED    // action completed
-  CANCELLED    // doctor cancelled before action
+  PENDING // sent, not yet acted on
+  ACCEPTED // receiving dept accepted
+  REJECTED // receiving dept rejected
+  COMPLETED // action completed
+  CANCELLED // doctor cancelled before action
 }
 
 enum BloodUnitStatus {
@@ -150,9 +150,9 @@ enum OrCaseStatus {
 }
 
 enum ConditionFlagStatus {
-  PENDING   // waiting for doctor review
-  APPROVED  // doctor approved the change
-  REJECTED  // doctor rejected it
+  PENDING // waiting for doctor review
+  APPROVED // doctor approved the change
+  REJECTED // doctor rejected it
 }
 
 enum ClaimStatus {
@@ -203,9 +203,9 @@ model User {
   fullNameAr         String
   role               Role
   licenseNo          String?
-  specialityEn       String?   // for doctors
+  specialityEn       String? // for doctors
   specialityAr       String?
-  facilityEn         String?   // which hospital/clinic/lab they belong to
+  facilityEn         String? // which hospital/clinic/lab they belong to
   facilityAr         String?
   governorate        String?
   city               String?
@@ -217,17 +217,25 @@ model User {
   isActive           Boolean   @default(true)
   failedLogins       Int       @default(0)
   lockedUntil        DateTime?
+  /// Optional SMS two-factor authentication for staff (Firebase Phone Auth).
+  mfaEnabled         Boolean   @default(false)
+  mfaEnabledAt       DateTime?
+  /// E.164 mobile confirmed by SMS when 2FA was enabled; one staff account per number.
+  mfaPhone           String?   @unique
+  /// SHA-256 hashes of the unused one-time recovery codes.
+  mfaRecoveryCodes   String[]  @default([])
   createdAt          DateTime  @default(now())
 
   patient               Patient?               @relation(fields: [patientId], references: [id])
   refreshTokens         RefreshToken[]
   auditLogs             AuditLog[]
   pushTokens            PushToken[]
-  schedules             DoctorSchedule[]       // only populated for DOCTOR role
+  schedules             DoctorSchedule[] // only populated for DOCTOR role
   referralsSent         Referral[]             @relation("ReferralSender")
   addressChangeRequests AddressChangeRequest[] @relation("DoctorAddressChanges")
 
   @@index([role, isActive, governorate])
+  @@index([role, facilityEn])
 }
 
 model RefreshToken {
@@ -263,6 +271,7 @@ model AuditLog {
 
   @@index([userId, at])
   @@index([resourceType, resourceId])
+  @@index([at])
 }
 
 /// FCM push tokens for the Flutter citizen app.
@@ -270,7 +279,7 @@ model PushToken {
   id        String   @id @default(uuid())
   userId    String
   token     String   @unique
-  platform  String   // "android" | "ios"
+  platform  String // "android" | "ios"
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -281,16 +290,16 @@ model PushToken {
 
 /// Log of every push notification sent.
 model PushNotification {
-  id        String    @id @default(uuid())
-  userId    String
-  type      NotifType
-  titleEn   String
-  titleAr   String
-  bodyEn    String
-  bodyAr    String
-  data      Json      @default("{}")
-  sentAt    DateTime  @default(now())
-  readAt    DateTime?
+  id      String    @id @default(uuid())
+  userId  String
+  type    NotifType
+  titleEn String
+  titleAr String
+  bodyEn  String
+  bodyAr  String
+  data    Json      @default("{}")
+  sentAt  DateTime  @default(now())
+  readAt  DateTime?
 
   @@index([userId, sentAt])
 }
@@ -300,54 +309,54 @@ model PushNotification {
 // ─────────────────────────────────────────────
 
 model Patient {
-  id                String    @id @default(uuid())
-  mti               String    @unique
-  nationalIdEnc     String
-  nationalIdIdx     String    @unique
-  fullNameEn        String
-  fullNameAr        String
-  sex               Sex
-  birthDate         DateTime
-  bloodType         String?
-  phone             String?   @unique // Normalized E.164 mobile registered by reception (e.g. +201012345678) — one citizen per number
-  phoneVerifiedAt   DateTime? // Populated after Firebase Phone Auth / In-App SMS OTP verification
-  phoneOtpHash      String?
-  phoneOtpExpiresAt DateTime?
-  phoneOtpAttempts  Int       @default(0)
+  id                      String    @id @default(uuid())
+  mti                     String    @unique
+  nationalIdEnc           String
+  nationalIdIdx           String    @unique
+  fullNameEn              String
+  fullNameAr              String
+  sex                     Sex
+  birthDate               DateTime
+  bloodType               String?
+  phone                   String?   @unique // Normalized E.164 mobile registered by reception (e.g. +201012345678) — one citizen per number
+  phoneVerifiedAt         DateTime? // Populated after Firebase Phone Auth / In-App SMS OTP verification
+  phoneOtpHash            String?
+  phoneOtpExpiresAt       DateTime?
+  phoneOtpAttempts        Int       @default(0)
   /// Structured address for GIS/epidemiology analytics
-  governorate       String?   // e.g. "CAIRO", "GIZA", "ALEXANDRIA" …
-  city              String?
-  district          String?
+  governorate             String? // e.g. "CAIRO", "GIZA", "ALEXANDRIA" …
+  city                    String?
+  district                String?
   /// Legacy free-text address (kept for backward compat)
-  addressEn         String?
-  addressAr         String?
-  photoUrl          String?
-  insuranceActive   Boolean   @default(false)
-  organDonor        Boolean   @default(false)
+  addressEn               String?
+  addressAr               String?
+  photoUrl                String?
+  insuranceActive         Boolean   @default(false)
+  organDonor              Boolean   @default(false)
   /// JSON arrays of { en, ar } bilingual objects
-  chronicConditions Json      @default("[]")
-  allergies         Json      @default("[]")
+  chronicConditions       Json      @default("[]")
+  allergies               Json      @default("[]")
   /// Ministry-confirmed citizen deletion request state
   deletionRequestedAt     DateTime?
   deletionReason          String?
   deletionRequestedById   String?
   deletionRequestedByName String?
-  createdAt         DateTime  @default(now())
+  createdAt               DateTime  @default(now())
 
-  user            User?
-  appointments    Appointment[]
-  renewals        RenewalRequest[]
-  shareTokens     ShareToken[]
-  documents       Document[]
-  visits          Visit[]
-  prescriptions   Prescription[]
-  samples         LabSample[]
-  beds            Bed[]
-  erCases         ErCase[]
-  nfcCards        NfcCard[]
-  referrals       Referral[]
-  conditionFlags  ConditionFlag[]
-  pharmacyClaims  PharmacyClaim[]
+  user                User?
+  appointments        Appointment[]
+  renewals            RenewalRequest[]
+  shareTokens         ShareToken[]
+  documents           Document[]
+  visits              Visit[]
+  prescriptions       Prescription[]
+  samples             LabSample[]
+  beds                Bed[]
+  erCases             ErCase[]
+  nfcCards            NfcCard[]
+  referrals           Referral[]
+  conditionFlags      ConditionFlag[]
+  pharmacyClaims      PharmacyClaim[]
   allowances          ChronicAllowance[]
   radiology           RadiologyUpload[]
   orCases             OrCase[]
@@ -364,18 +373,18 @@ model Patient {
 /// One card per patient. Reception prints it when opening the account.
 /// A citizen can request a replacement (old card is REVOKED → new ACTIVE card created).
 model NfcCard {
-  id            String        @id @default(uuid())
-  patientId     String
-  tokenHash     String        @unique  // SHA-256 of the raw token printed on card
-  uidHash       String?                // Keyed HMAC blind index of physical card hardware UID
-  cardType      String?                // "MIFARE_1K" | "MIFARE_UL"
-  keyVersion    Int           @default(0) // 0 = Phase 1 default key, 1 = Phase 2 diversified key
-  status        NfcCardStatus @default(ACTIVE)
-  printedById   String?       // receptionist who printed it
-  printedAt     DateTime      @default(now())
-  revokedById   String?       // who revoked it (receptionist or system)
-  revokedAt     DateTime?
-  revokeReason  String?       // "LOST" | "STOLEN" | "DAMAGED" | "REPLACED"
+  id           String        @id @default(uuid())
+  patientId    String
+  tokenHash    String        @unique // SHA-256 of the raw token printed on card
+  uidHash      String? // Keyed HMAC blind index of physical card hardware UID
+  cardType     String? // "MIFARE_1K" | "MIFARE_UL"
+  keyVersion   Int           @default(0) // 0 = Phase 1 default key, 1 = Phase 2 diversified key
+  status       NfcCardStatus @default(ACTIVE)
+  printedById  String? // receptionist who printed it
+  printedAt    DateTime      @default(now())
+  revokedById  String? // who revoked it (receptionist or system)
+  revokedAt    DateTime?
+  revokeReason String? // "LOST" | "STOLEN" | "DAMAGED" | "REPLACED"
 
   patient Patient @relation(fields: [patientId], references: [id])
 
@@ -449,9 +458,9 @@ model MedicationReminder {
 model DoctorSchedule {
   id          String   @id @default(uuid())
   doctorId    String
-  dayOfWeek   Int      // 0–6
-  startTime   String   // "HH:MM" 24h
-  endTime     String   // "HH:MM" 24h
+  dayOfWeek   Int // 0–6
+  startTime   String // "HH:MM" 24h
+  endTime     String // "HH:MM" 24h
   slotMinutes Int      @default(20) // duration per appointment slot
   isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
@@ -478,6 +487,7 @@ model Visit {
   patient Patient @relation(fields: [patientId], references: [id])
 
   @@index([status, isEmergency, arrivedAt])
+  @@index([patientId])
 }
 
 model Appointment {
@@ -485,7 +495,7 @@ model Appointment {
   patientId     String
   doctorId      String?
   type          AppointmentType   @default(CLINIC)
-  testPanel     String?           // set when type = LAB
+  testPanel     String? // set when type = LAB
   preferredDate DateTime
   reason        String
   status        AppointmentStatus @default(REQUESTED)
@@ -508,14 +518,14 @@ model Appointment {
 // ─────────────────────────────────────────────
 
 model Prescription {
-  id            String   @id @default(uuid())
-  code          String   @unique
+  id            String    @id @default(uuid())
+  code          String    @unique
   patientId     String
   physicianId   String
   diagnosisEn   String
   diagnosisAr   String
   icd10         String?
-  status        RxStatus @default(DRAFT)
+  status        RxStatus  @default(DRAFT)
   signedAt      DateTime?
   signatureHash String?
   verifiedById  String?
@@ -524,17 +534,18 @@ model Prescription {
   dispensedAt   DateTime?
   rejectReason  String?
   /// Chronic prescription flag — enables monthly allowance tracking
-  isChronic     Boolean  @default(false)
-  createdAt     DateTime @default(now())
+  isChronic     Boolean   @default(false)
+  createdAt     DateTime  @default(now())
 
-  patient Patient            @relation(fields: [patientId], references: [id])
-  items   PrescriptionItem[]
-  claim   PharmacyClaim?
+  patient  Patient            @relation(fields: [patientId], references: [id])
+  items    PrescriptionItem[]
+  claim    PharmacyClaim?
   renewals RenewalRequest[]
 
   @@index([status, createdAt])
   @@index([physicianId])
   @@index([patientId])
+  @@index([status, dispensedAt])
 }
 
 model PrescriptionItem {
@@ -553,6 +564,8 @@ model PrescriptionItem {
   monthlyAllowance    Int?
 
   prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+
+  @@index([prescriptionId])
 }
 
 model RenewalRequest {
@@ -571,6 +584,7 @@ model RenewalRequest {
 
   @@index([status, createdAt])
   @@index([patientId])
+  @@index([prescriptionId])
 }
 
 // ─────────────────────────────────────────────
@@ -579,17 +593,17 @@ model RenewalRequest {
 
 /// Insurance claim generated when a prescription is dispensed.
 model PharmacyClaim {
-  id                  String      @id @default(uuid())
-  prescriptionId      String      @unique
-  patientId           String
-  dispensedById       String      // pharmacist user id
-  dispensedAt         DateTime    @default(now())
-  totalAmount         Float       // total value of dispensed items (EGP)
-  coveragePct         Float       // insurance coverage percentage 0–100
-  insuranceAmount     Float       // computed: totalAmount * coveragePct / 100
-  patientBalance      Float       // computed: totalAmount - insuranceAmount
-  status              ClaimStatus @default(PENDING)
-  settlementId        String?     // set once included in a settlement batch
+  id              String      @id @default(uuid())
+  prescriptionId  String      @unique
+  patientId       String
+  dispensedById   String // pharmacist user id
+  dispensedAt     DateTime    @default(now())
+  totalAmount     Float // total value of dispensed items (EGP)
+  coveragePct     Float // insurance coverage percentage 0–100
+  insuranceAmount Float // computed: totalAmount * coveragePct / 100
+  patientBalance  Float // computed: totalAmount - insuranceAmount
+  status          ClaimStatus @default(PENDING)
+  settlementId    String? // set once included in a settlement batch
 
   prescription Prescription        @relation(fields: [prescriptionId], references: [id])
   patient      Patient             @relation(fields: [patientId], references: [id])
@@ -602,15 +616,15 @@ model PharmacyClaim {
 
 /// Monthly reconciliation batch submitted to the insurance company.
 model PharmacySettlement {
-  id              String    @id @default(uuid())
-  periodYear      Int       // e.g. 2026
-  periodMonth     Int       // 1–12
-  totalClaims     Int       // count of claims in this batch
-  totalAmount     Float     // sum of insuranceAmount across all claims
-  submittedById   String?
-  submittedAt     DateTime?
-  status          ClaimStatus @default(PENDING)
-  createdAt       DateTime  @default(now())
+  id            String      @id @default(uuid())
+  periodYear    Int // e.g. 2026
+  periodMonth   Int // 1–12
+  totalClaims   Int // count of claims in this batch
+  totalAmount   Float // sum of insuranceAmount across all claims
+  submittedById String?
+  submittedAt   DateTime?
+  status        ClaimStatus @default(PENDING)
+  createdAt     DateTime    @default(now())
 
   claims PharmacyClaim[]
 
@@ -621,11 +635,11 @@ model PharmacySettlement {
 model ChronicAllowance {
   id             String   @id @default(uuid())
   patientId      String
-  prescriptionId String   // the chronic prescription
-  itemId         String   // PrescriptionItem id
+  prescriptionId String // the chronic prescription
+  itemId         String // PrescriptionItem id
   nameEn         String
   nameAr         String
-  monthlyLimit   Int      // units allowed per month
+  monthlyLimit   Int // units allowed per month
   consumed       Int      @default(0) // units dispensed this month
   periodYear     Int
   periodMonth    Int
@@ -640,17 +654,17 @@ model ChronicAllowance {
 
 /// Pharmacy drug inventory.
 model DrugInventory {
-  id          String   @id @default(uuid())
-  nameEn      String
-  nameAr      String
-  form        String?
-  batchNo     String?
-  expiryDate  DateTime?
-  quantity    Int      @default(0)
-  reorderAt   Int      @default(10) // low-stock threshold
-  unitCost    Float?
-  updatedAt   DateTime @updatedAt
-  createdAt   DateTime @default(now())
+  id         String    @id @default(uuid())
+  nameEn     String
+  nameAr     String
+  form       String?
+  batchNo    String?
+  expiryDate DateTime?
+  quantity   Int       @default(0)
+  reorderAt  Int       @default(10) // low-stock threshold
+  unitCost   Float?
+  updatedAt  DateTime  @updatedAt
+  createdAt  DateTime  @default(now())
 
   @@index([nameEn])
 }
@@ -660,57 +674,60 @@ model DrugInventory {
 // ─────────────────────────────────────────────
 
 model LabSample {
-  id            String         @id @default(uuid())
-  barcode       String         @unique
-  patientId     String
-  panelEn       String
-  panelAr       String
-  sampleTypeEn  String
-  sampleTypeAr  String
-  orderedById   String
-  priority      SamplePriority @default(ROUTINE)
-  status        SampleStatus   @default(AWAITING_COLLECTION)
-  collectedAt   DateTime       @default(now())
-  receivedAt    DateTime?
-  enteredById   String?
-  verifiedById  String?
-  verifiedAt    DateTime?
-  rejectReason  String?
-  referralId    String?        // if this sample was ordered via a referral
+  id           String         @id @default(uuid())
+  barcode      String         @unique
+  patientId    String
+  panelEn      String
+  panelAr      String
+  sampleTypeEn String
+  sampleTypeAr String
+  orderedById  String
+  priority     SamplePriority @default(ROUTINE)
+  status       SampleStatus   @default(AWAITING_COLLECTION)
+  collectedAt  DateTime       @default(now())
+  receivedAt   DateTime?
+  enteredById  String?
+  verifiedById String?
+  verifiedAt   DateTime?
+  rejectReason String?
+  referralId   String? // if this sample was ordered via a referral
 
-  patient         Patient         @relation(fields: [patientId], references: [id])
-  results         LabResult[]
-  conditionFlags  ConditionFlag[]
+  patient        Patient         @relation(fields: [patientId], references: [id])
+  results        LabResult[]
+  conditionFlags ConditionFlag[]
 
   @@index([status, priority])
   @@index([patientId])
+  @@index([collectedAt])
 }
 
 model LabResult {
-  id         String     @id @default(uuid())
-  sampleId   String
-  analyteEn  String
-  analyteAr  String
-  value      Float
-  unit       String
-  refLow     Float
-  refHigh    Float
-  flag       ResultFlag
+  id        String     @id @default(uuid())
+  sampleId  String
+  analyteEn String
+  analyteAr String
+  value     Float
+  unit      String
+  refLow    Float
+  refHigh   Float
+  flag      ResultFlag
 
   sample LabSample @relation(fields: [sampleId], references: [id], onDelete: Cascade)
+
+  @@index([sampleId])
 }
 
 /// Lab technician flagging a new allergy/condition from a result for doctor review.
 model ConditionFlag {
   id            String              @id @default(uuid())
   patientId     String
-  sampleId      String?             // the sample that triggered this flag
-  flaggedById   String              // LAB_TECH user id
+  sampleId      String? // the sample that triggered this flag
+  flaggedById   String // LAB_TECH user id
   conditionEn   String
   conditionAr   String
-  conditionType String              // "ALLERGY" | "CHRONIC_CONDITION"
+  conditionType String // "ALLERGY" | "CHRONIC_CONDITION"
   status        ConditionFlagStatus @default(PENDING)
-  reviewedById  String?             // DOCTOR who reviewed
+  reviewedById  String? // DOCTOR who reviewed
   reviewedAt    DateTime?
   reviewNote    String?
   createdAt     DateTime            @default(now())
@@ -720,50 +737,51 @@ model ConditionFlag {
 
   @@index([patientId, status])
   @@index([status])
+  @@index([sampleId])
 }
 
 /// Reagent / consumable inventory for the lab.
 model Reagent {
-  id             String   @id @default(uuid())
-  nameEn         String
-  nameAr         String
-  catalogNo      String?
-  quantity       Float    // current stock
-  unit           String   // "mL" | "units" | "vials" …
-  lowStockAt     Float    @default(10) // alert threshold
-  expiryDate     DateTime?
-  supplierEn     String?
-  supplierAr     String?
-  updatedAt      DateTime @updatedAt
-  createdAt      DateTime @default(now())
+  id         String    @id @default(uuid())
+  nameEn     String
+  nameAr     String
+  catalogNo  String?
+  quantity   Float // current stock
+  unit       String // "mL" | "units" | "vials" …
+  lowStockAt Float     @default(10) // alert threshold
+  expiryDate DateTime?
+  supplierEn String?
+  supplierAr String?
+  updatedAt  DateTime  @updatedAt
+  createdAt  DateTime  @default(now())
 
   @@index([nameEn])
 }
 
 /// Lab instrument/analyser tracked for QC/calibration.
 model LabInstrument {
-  id             String              @id @default(uuid())
-  nameEn         String
-  nameAr         String
-  serialNo       String?
-  locationEn     String?
-  locationAr     String?
-  calibIntervalDays Int             @default(30)
-  isActive       Boolean            @default(true)
-  createdAt      DateTime           @default(now())
+  id                String   @id @default(uuid())
+  nameEn            String
+  nameAr            String
+  serialNo          String?
+  locationEn        String?
+  locationAr        String?
+  calibIntervalDays Int      @default(30)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
 
   calibrations CalibrationRecord[]
 }
 
 /// Individual calibration run for an instrument.
 model CalibrationRecord {
-  id             String    @id @default(uuid())
-  instrumentId   String
-  performedById  String    // LAB_TECH
-  performedAt    DateTime  @default(now())
-  nextDueAt      DateTime
-  result         String    // "PASS" | "FAIL" | "ADJUSTED"
-  notes          String?
+  id            String   @id @default(uuid())
+  instrumentId  String
+  performedById String // LAB_TECH
+  performedAt   DateTime @default(now())
+  nextDueAt     DateTime
+  result        String // "PASS" | "FAIL" | "ADJUSTED"
+  notes         String?
 
   instrument LabInstrument @relation(fields: [instrumentId], references: [id])
 
@@ -774,10 +792,10 @@ model CalibrationRecord {
 model RadiologyUpload {
   id            String   @id @default(uuid())
   patientId     String
-  uploadedById  String   // LAB_TECH user id
+  uploadedById  String // LAB_TECH user id
   titleEn       String
   titleAr       String
-  mimeType      String   // "image/jpeg" | "image/png" | "application/pdf"
+  mimeType      String // "image/jpeg" | "image/png" | "application/pdf"
   fileSizeBytes Int
   fileBase64    String   @db.Text
   notes         String?
@@ -802,8 +820,10 @@ model Bed {
   acuity     Int?
   admittedAt DateTime?
 
-  patient  Patient? @relation(fields: [patientId], references: [id])
-  orCases  OrCase[]
+  patient Patient? @relation(fields: [patientId], references: [id])
+  orCases OrCase[]
+
+  @@index([patientId])
 }
 
 model ErCase {
@@ -825,22 +845,24 @@ model ErCase {
   patient Patient @relation(fields: [patientId], references: [id])
 
   @@index([status, acuity])
+  @@index([patientId])
+  @@index([arrivedAt])
 }
 
 /// Per-unit blood bank inventory (not just totals per type).
 model BloodUnit {
-  id           String          @id @default(uuid())
-  bloodType    String          // "A+", "B-", "O+", "AB+" etc.
-  collectedAt  DateTime
-  expiresAt    DateTime
-  status       BloodUnitStatus @default(AVAILABLE)
-  donorName    String?
-  donorNid     String?         // encrypted national ID of donor (optional)
-  unitCode     String          @unique
-  usedForId    String?         // patient id if used
-  usedAt       DateTime?
-  disposedAt   DateTime?
-  notes        String?
+  id          String          @id @default(uuid())
+  bloodType   String // "A+", "B-", "O+", "AB+" etc.
+  collectedAt DateTime
+  expiresAt   DateTime
+  status      BloodUnitStatus @default(AVAILABLE)
+  donorName   String?
+  donorNid    String? // encrypted national ID of donor (optional)
+  unitCode    String          @unique
+  usedForId   String? // patient id if used
+  usedAt      DateTime?
+  disposedAt  DateTime?
+  notes       String?
 
   @@index([bloodType, status])
   @@index([expiresAt, status])
@@ -848,13 +870,13 @@ model BloodUnit {
 
 /// Operating-room scheduling (surgical theater).
 model OrCase {
-  id             String      @id @default(uuid())
+  id             String       @id @default(uuid())
   patientId      String
-  surgeonId      String      // DOCTOR user id
-  bedId          String?     // bed/theater bed linked
+  surgeonId      String // DOCTOR user id
+  bedId          String? // bed/theater bed linked
   procedureEn    String
   procedureAr    String
-  theaterNo      String?     // OR theater identifier
+  theaterNo      String? // OR theater identifier
   scheduledStart DateTime
   scheduledEnd   DateTime
   status         OrCaseStatus @default(SCHEDULED)
@@ -862,13 +884,15 @@ model OrCase {
   anaesthesiaAr  String?
   notes          String?
   createdById    String
-  createdAt      DateTime    @default(now())
+  createdAt      DateTime     @default(now())
 
   patient Patient @relation(fields: [patientId], references: [id])
   bed     Bed?    @relation(fields: [bedId], references: [id])
 
   @@index([scheduledStart, status])
   @@index([surgeonId])
+  @@index([patientId])
+  @@index([bedId])
 }
 
 // ─────────────────────────────────────────────
@@ -880,7 +904,7 @@ model OrCase {
 model Referral {
   id             String          @id @default(uuid())
   patientId      String
-  senderId       String          // DOCTOR user id
+  senderId       String // DOCTOR user id
   target         ReferralTarget
   urgency        ReferralUrgency @default(ROUTINE)
   status         ReferralStatus  @default(PENDING)
@@ -894,7 +918,7 @@ model Referral {
   /// For HOSPITAL referrals: department
   departmentEn   String?
   departmentAr   String?
-  decidedById    String?         // who acted on it at the receiving dept
+  decidedById    String? // who acted on it at the receiving dept
   decidedAt      DateTime?
   responseNoteEn String?
   responseNoteAr String?

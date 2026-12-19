@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../config/env.dart';
@@ -12,10 +13,14 @@ typedef JsonMap = Map<String, dynamic>;
 /// memory only, the refresh token is persisted (encrypted) and sent in the
 /// JSON body — there is no cookie here, unlike the web portal.
 class ApiClient {
-  ApiClient._();
+  ApiClient._([http.Client? client]) : _http = client ?? http.Client();
   static final ApiClient instance = ApiClient._();
 
-  final http.Client _http = http.Client();
+  /// A separate client over a fake HTTP transport, for tests only.
+  @visibleForTesting
+  factory ApiClient.withHttpClient(http.Client client) => ApiClient._(client);
+
+  final http.Client _http;
   String? _accessToken;
   Future<bool>? _refreshing;
 

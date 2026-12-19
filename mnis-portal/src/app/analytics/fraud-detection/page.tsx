@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { useCachedState } from "@/lib/hooks/useCachedState";
 import { ShieldAlert, AlertTriangle, Users, Repeat } from "lucide-react";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
 import { useApiError } from "@/lib/api/useApiError";
@@ -15,8 +16,8 @@ export default function FraudDetectionPage() {
   const { locale } = useLocale();
   const handleError = useApiError();
   const ar = locale === "ar";
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData, dataFromCache] = useCachedState<any>("analytics/fraud-detection:data", null);
+  const [loading, setLoading] = useState(!dataFromCache);
 
   const load = useCallback(async () => {
     try {
