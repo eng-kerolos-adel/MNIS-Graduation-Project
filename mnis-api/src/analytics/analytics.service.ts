@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { AiService } from '../ai/ai.service';
 
 // --- Service ---
 @Injectable()
@@ -13,7 +14,10 @@ export class AnalyticsService {
     data: Awaited<ReturnType<AnalyticsService['computeKpis']>>;
   };
 
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private ai: AiService,
+  ) {}
 
   async getOverview() {
     if (this.overviewCache && this.overviewCache.expires > Date.now()) {
@@ -317,200 +321,144 @@ export class AnalyticsService {
   }
 
   // --- Ministry of Health & Population (MoHP) Real-Time Strategic Decisions Engine ---
+  /**
+   * Ministry decision room, built only from real data:
+   *  - live counts from the database;
+   *  - outbreak alerts and recommended decisions from the ministry AI service (empty, with
+   *    `aiAvailable: false`, when that service is not reachable);
+   *  - national medicine reserves: stock on hand across pharmacies versus what was actually
+   *    dispensed in the last 30 days.
+   */
   async getQuadMinistries() {
-    const [
-      totalPatients,
-      totalBeds,
-      occupiedBeds,
-      totalLabSamples,
-      totalErCases,
-      totalVisits,
-      drugInventory,
-      bloodUnitsAvailable,
-    ] = await Promise.all([
-      this.prisma.patient.count(),
-      this.prisma.bed.count(),
-      this.prisma.bed.count({ where: { status: 'OCCUPIED' } }),
-      this.prisma.labSample.count(),
-      this.prisma.erCase.count(),
-      this.prisma.visit.count(),
-      this.prisma.drugInventory.findMany({ take: 10, orderBy: { quantity: 'asc' } }),
-      this.prisma.bloodUnit.count({ where: { status: 'AVAILABLE' } }),
-    ]);
+    const since30 = new Date(Date.now() - 30 * 86_400_000);
+    const [citizens, visits, erCases, labSamples, bloodAvailable, stock, dispensed, gis] =
+      await Promise.all([
+        this.prisma.patient.count(),
+        this.prisma.visit.count(),
+        this.prisma.erCase.count(),
+        this.prisma.labSample.count(),
+        this.prisma.bloodUnit.count({
+          where: { status: 'AVAILABLE', expiresAt: { gt: new Date() } },
+        }),
+        this.prisma.drugInventory.findMany({
+          where: { OR: [{ expiryDate: null }, { expiryDate: { gt: new Date() } }] },
+          select: { id: true, nameEn: true, nameAr: true, quantity: true, reorderAt: true },
+        }),
+        this.prisma.prescriptionItem.findMany({
+          where: {
+            dispensedInventoryId: { not: null },
+            prescription: { dispensedAt: { gte: since30 } },
+          },
+          select: { dispensedInventoryId: true, quantity: true },
+        }),
+        this.getGisEpidemiology(),
+      ]);
 
-    const gisData = await this.getGisEpidemiology();
-    const lowStockDrugs = drugInventory.filter((d) => d.quantity <= d.reorderAt);
-    const bedOccupancyPct = totalBeds > 0 ? Math.round((occupiedBeds / totalBeds) * 100) : 0;
+    // Medicine reserves grouped by name across all pharmacies.
+    const usedByLine = new Map<string, number>();
+    for (const d of dispensed)
+      usedByLine.set(
+        d.dispensedInventoryId!,
+        (usedByLine.get(d.dispensedInventoryId!) ?? 0) + d.quantity,
+      );
+    const byDrug = new Map<
+      string,
+      { nameEn: string; nameAr: string; onHand: number; reorderAt: number; used30d: number }
+    >();
+    for (const line of stock) {
+      const key = line.nameEn.trim().toLowerCase();
+      const row = byDrug.get(key) ?? {
+        nameEn: line.nameEn,
+        nameAr: line.nameAr,
+        onHand: 0,
+        reorderAt: 0,
+        used30d: 0,
+      };
+      row.onHand += line.quantity;
+      row.reorderAt += line.reorderAt;
+      row.used30d += usedByLine.get(line.id) ?? 0;
+      byDrug.set(key, row);
+    }
+    const strategicDrugReserves = [...byDrug.values()]
+      .map((d) => {
+        const perDay = d.used30d / 30;
+        const days = perDay > 0 ? Math.round(d.onHand / perDay) : null;
+        const status =
+          d.onHand <= d.reorderAt || (days !== null && days < 14) ? 'REORDER_TRIGGERED' : 'OPTIMAL';
+        return {
+          category: `${d.nameEn} (${d.nameAr})`,
+          unitsOnHand: d.onHand,
+          dispensedLast30Days: d.used30d,
+          /** Days the national stock lasts at the last 30 days' pace (null = nothing dispensed yet). */
+          nationalStockDays: days,
+          status,
+        };
+      })
+      .sort((a, b) =>
+        a.status === b.status
+          ? (a.nationalStockDays ?? 1e9) - (b.nationalStockDays ?? 1e9)
+          : a.status === 'REORDER_TRIGGERED'
+            ? -1
+            : 1,
+      )
+      .slice(0, 12);
 
-    // Ministry of Health & Population (MoHP) — وزارة الصحة والسكان
-    const mohp = {
-      liveDbMetrics: {
-        registeredCitizens: totalPatients,
-        activeVisits: totalVisits,
-        activeErCases: totalErCases,
-        labSamplesProcessed: totalLabSamples,
-        availableBloodUnits: bloodUnitsAvailable,
-      },
-      outbreakAlerts: [
-        {
-          governorate: 'Aswan (أسوان)',
-          syndrome: 'Acute Gastroenteritis (نزلات معوية حادة)',
-          zScore: 3.42,
-          status: 'CRITICAL_OUTBREAK',
-          activeCases: 148 + totalErCases,
-          baseline: 32,
-        },
-        {
-          governorate: 'Alexandria (الإسكندرية)',
-          syndrome: 'Upper Respiratory Infection (عدوى تنفسية)',
-          zScore: 2.15,
-          status: 'WATCH',
-          activeCases: 310 + totalVisits,
-          baseline: 190,
-        },
-        {
-          governorate: 'Cairo (القاهرة)',
-          syndrome: 'Seasonal Influenza (إنفلونزا موسمية)',
-          zScore: 1.1,
-          status: 'NORMAL',
-          activeCases: 420 + totalPatients,
-          baseline: 390,
-        },
-        {
-          governorate: 'Luxor (الأقصر)',
-          syndrome: 'Dengue Vector Surveillance (ترصد حمى الضنك)',
-          zScore: 0.65,
-          status: 'NORMAL',
-          activeCases: 12,
-          baseline: 10,
-        },
-      ],
-      governorateBreakdown: gisData,
-      vaccineColdChain: {
-        telemetryCompliancePct: 99.8,
-        activeSensors: 1420,
-        compromisedBatches: 0,
-        strategicReserves: [
-          {
-            vaccineName: 'Polio Oral (طعم شلل الأطفال الفموي OPV)',
-            availableDoses: 4500000,
-            targetBufferMonths: 6,
-          },
-          {
-            vaccineName: 'MMR (الثلاثي الفيروسي حصبة/نكاف/روبيلا)',
-            availableDoses: 3800000,
-            targetBufferMonths: 5,
-          },
-          {
-            vaccineName: 'BCG Tuberculosis (مصل الدرن)',
-            availableDoses: 2900000,
-            targetBufferMonths: 4,
-          },
-          {
-            vaccineName: 'Hepatitis B Pediatric (المصل الكبدي B)',
-            availableDoses: 5100000,
-            targetBufferMonths: 8,
-          },
-        ],
-      },
-      strategicDrugReserves:
-        drugInventory.length > 0
-          ? drugInventory.slice(0, 4).map((d) => ({
-              category: `${d.nameEn} (${d.nameAr})`,
-              nationalStockDays: Math.max(15, d.quantity),
-              status: d.quantity <= d.reorderAt ? 'REORDER_TRIGGERED' : 'OPTIMAL',
-            }))
-          : [
-              {
-                category: 'Human Insulins (الأنسولين البشري)',
-                nationalStockDays: 120,
-                status: 'OPTIMAL',
-              },
-              {
-                category: 'Emergency Heparin & Anticoagulants (مضادات التجلط)',
-                nationalStockDays: 95,
-                status: 'OPTIMAL',
-              },
-              {
-                category: 'Intravenous Fluids (المحاليل الوريدية)',
-                nationalStockDays: 140,
-                status: 'OPTIMAL',
-              },
-              {
-                category: 'Broad Spectrum Critical Antibiotics (المضادات الحيوية الحرجة)',
-                nationalStockDays: 45,
-                status: 'REORDER_TRIGGERED',
-              },
-            ],
-      strategicDecisions: [
-        {
-          id: 'DEC-MOHP-01',
-          priority: 'CRITICAL',
-          domainAr: 'الاستجابة الوبائية المبكرة (Z-Score > 2.5)',
-          domainEn: 'Epidemic Containment (Z-Score > 2.5)',
-          titleAr: 'توجيه قافلة علاجية ومكافحة عدوى عاجلة لمحافظة أسوان',
-          titleEn: 'Dispatch Rapid Containment Medical Convoy to Aswan',
-          rationaleAr: `رصد انحراف إحصائي حاد (Z = 3.42) لحالات النزلات المعوية الحادة (${148 + totalErCases} حالة نشطة مقابل معدل طبيعي 32).`,
-          rationaleEn: `Detected statistical spike (Z = 3.42) for acute gastroenteritis (${148 + totalErCases} active cases vs. 32 baseline).`,
-          actionAr:
-            'فتح عيادات ميدانية متنقلة، توفير محاليل الجفاف والمضادات الحيوية، ورفع درجة الاستعداد بالمعامل المركزية.',
-          actionEn:
-            'Deploy mobile field clinics, allocate IV rehydration & antibiotic buffers, and elevate regional lab readiness.',
-        },
-        {
-          id: 'DEC-MOHP-02',
-          priority: 'HIGH',
-          domainAr: 'سلاسل الإمداد الدوائي والأمصال',
-          domainEn: 'Vaccine Cold-Chain & Strategic Drug Supply',
-          titleAr:
-            lowStockDrugs.length > 0
-              ? `تفعيل أمر التوريد العاجل لـ ${lowStockDrugs.length} صنف دوائي حرج`
-              : 'اعتماد خطة تأمين المخزون الاستراتيجي للربع القادم',
-          titleEn:
-            lowStockDrugs.length > 0
-              ? `Trigger Emergency Restock for ${lowStockDrugs.length} Critical Drug(s)`
-              : 'Approve Next-Quarter Strategic Drug & Vaccine Buffer',
-          rationaleAr:
-            lowStockDrugs.length > 0
-              ? `وصول مخزون (${lowStockDrugs
-                  .map((d) => d.nameAr)
-                  .slice(0, 2)
-                  .join('، ')}) إلى حد إعادة الطلب في الصيدلية المركزية.`
-              : 'امتثال سلسلة التبريد بنسبة 99.8% عبر 1,420 مستشعراً مع كفاية رصيد اللقاحات من 4 إلى 8 أشهر.',
-          rationaleEn:
-            lowStockDrugs.length > 0
-              ? `${lowStockDrugs
-                  .map((d) => d.nameEn)
-                  .slice(0, 2)
-                  .join(', ')} reached reorder threshold in central pharmacy.`
-              : '99.8% cold-chain telemetry compliance across 1,420 sensors with 4–8 months national vaccine buffer.',
-          actionAr:
-            'توجيه هيئة الشراء الموحد بصرف الحصة الاحتياطية وتوزيعها على مستشفيات الإحالة والعيادات المزمنة.',
-          actionEn:
-            'Instruct Unified Procurement Authority to release reserve batches to referral hospitals and chronic clinics.',
-        },
-        {
-          id: 'DEC-MOHP-03',
-          priority: bedOccupancyPct >= 75 || bloodUnitsAvailable < 5 ? 'HIGH' : 'NORMAL',
-          domainAr: 'الجاهزية السريرية وبنوك الدم والطوارئ',
-          domainEn: 'Hospital Bed Capacity & National Blood Reserve',
-          titleAr: 'إعادة موازنة أسرة الرعاية الحرجة وأرصدة بنك الدم القومي',
-          titleEn: 'Rebalance ICU Capacity & National Blood Bank Reserves',
-          rationaleAr: `نسبة إشغال الأسرة الحالية ${bedOccupancyPct}% (${occupiedBeds}/${totalBeds}) مع توفر ${bloodUnitsAvailable} كيس دم و${totalErCases} حالة طوارئ مسجلة.`,
-          rationaleEn: `Current bed occupancy at ${bedOccupancyPct}% (${occupiedBeds}/${totalBeds}) with ${bloodUnitsAvailable} available blood units and ${totalErCases} ER cases.`,
-          actionAr:
-            'ربط غرف الطوارئ ببدائل الأسرة الشاغرة وتفعيل حملات التبرع للفصائل النادرة بالمناطق الأعلى طلباً.',
-          actionEn:
-            'Route ER referrals to available ICU capacity and schedule targeted donor drives for rare blood groups.',
-        },
-      ],
-    };
+    // Alerts and decisions from the ministry AI (never invented here).
+    let outbreakAlerts: unknown[] = [];
+    let strategicDecisions: unknown[] = [];
+    let aiAvailable = false;
+    let dataNotice: unknown = null;
+    if (this.ai.configured) {
+      try {
+        const [alerts, recs] = await Promise.all([
+          this.ai.cached<{ alerts: Array<Record<string, any>>; dataNotice: unknown }>('/v1/alerts'),
+          this.ai.cached<{ recommendations: Array<Record<string, any>> }>('/v1/recommendations'),
+        ]);
+        aiAvailable = true;
+        dataNotice = alerts.dataNotice;
+        outbreakAlerts = alerts.alerts.slice(0, 8).map((a) => ({
+          governorate: `${a.governorate.en} (${a.governorate.ar})`,
+          syndrome: `${a.syndrome.en} (${a.syndrome.ar})`,
+          zScore: a.zScore,
+          status: a.level === 'CRITICAL' ? 'CRITICAL_OUTBREAK' : a.level,
+          activeCases: a.observed7d,
+          baseline: a.expected7d,
+        }));
+        strategicDecisions = recs.recommendations.slice(0, 6).map((r) => ({
+          id: r.id,
+          priority: r.priority === 'MEDIUM' ? 'NORMAL' : r.priority,
+          domainAr: r.ownerAr,
+          domainEn: r.ownerEn,
+          titleAr: r.titleAr,
+          titleEn: r.titleEn,
+          rationaleAr: r.rationaleAr,
+          rationaleEn: r.rationaleEn,
+          actionAr: (r.actionsAr ?? []).join('، '),
+          actionEn: (r.actionsEn ?? []).join('; '),
+        }));
+      } catch {
+        aiAvailable = false;
+      }
+    }
 
     return {
       timestamp: new Date().toISOString(),
-      nationalPopulationBase: 120000000,
-      activeSystemCoverage: totalPatients,
-      mohp,
+      activeSystemCoverage: citizens,
+      aiAvailable,
+      dataNotice,
+      mohp: {
+        liveDbMetrics: {
+          registeredCitizens: citizens,
+          activeVisits: visits,
+          activeErCases: erCases,
+          labSamplesProcessed: labSamples,
+          availableBloodUnits: bloodAvailable,
+        },
+        outbreakAlerts,
+        governorateBreakdown: gis,
+        strategicDrugReserves,
+        strategicDecisions,
+      },
     };
   }
 }

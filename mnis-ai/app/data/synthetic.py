@@ -99,6 +99,10 @@ class Dataset:
     drug_stock: np.ndarray  # (K,) units on hand today
     mode: str
     outbreaks: tuple[InjectedOutbreak, ...] = field(default_factory=tuple)
+    # Real hospital capacity reported by MNIS for some governorates (replaces the synthetic value).
+    live_capacity: dict[int, dict] = field(default_factory=dict)
+    # Real national stock and 30-day dispensing per drug class (replaces the synthetic value).
+    live_supply: dict[int, dict] = field(default_factory=dict)
 
     @property
     def live_total(self) -> int:
@@ -124,7 +128,13 @@ def expected_counts(dates: list[date]) -> np.ndarray:
     return out
 
 
-def generate(today: date, live_rows: list[dict] | None = None, mode: str = "blended") -> Dataset:
+def generate(
+    today: date,
+    live_rows: list[dict] | None = None,
+    mode: str = "blended",
+    capacity_rows: list[dict] | None = None,
+    supply_rows: list[dict] | None = None,
+) -> Dataset:
     """Builds the dataset as known on `today` (data runs to yesterday)."""
     end = today - timedelta(days=1)
     dates = [end - timedelta(days=HISTORY_DAYS - 1 - i) for i in range(HISTORY_DAYS)]
@@ -159,7 +169,40 @@ def generate(today: date, live_rows: list[dict] | None = None, mode: str = "blen
 
     beds_total, icu_total, bed_occ, icu_occ = _hospital_load(dates, counts, mean)
     drug_use, drug_stock = _drug_supply(dates, counts)
-    return Dataset(end, dates, counts, live, beds_total, icu_total, bed_occ, icu_occ, drug_use, drug_stock, mode, OUTBREAKS)
+    data = Dataset(end, dates, counts, live, beds_total, icu_total, bed_occ, icu_occ, drug_use, drug_stock, mode, OUTBREAKS)
+    if mode == "blended":
+        data.live_capacity = _live_capacity(capacity_rows or [])
+        data.live_supply = _live_supply(supply_rows or [])
+    return data
+
+
+def _live_capacity(rows: list[dict]) -> dict[int, dict]:
+    """Per governorate index: real beds/occupied/ICU from MNIS hospitals (rows with beds only)."""
+    out: dict[int, dict] = {}
+    for r in rows:
+        gi = G_INDEX.get(str(r.get("governorate")))
+        beds = int(r.get("beds") or 0)
+        if gi is None or beds <= 0:
+            continue
+        occupied = max(0, min(int(r.get("occupied") or 0), beds))
+        icu = max(0, int(r.get("icuBeds") or 0))
+        icu_occ = max(0, min(int(r.get("icuOccupied") or 0), icu))
+        out[gi] = {"beds": beds, "occupied": occupied, "icuBeds": icu, "icuOccupied": icu_occ}
+    return out
+
+
+def _live_supply(rows: list[dict]) -> dict[int, dict]:
+    """Per drug-class index: real units on hand and units dispensed in the last 30 days."""
+    keys = {d.key: k for k, d in enumerate(DRUG_CLASSES)}
+    out: dict[int, dict] = {}
+    for r in rows:
+        k = keys.get(str(r.get("drugClass")))
+        if k is None:
+            continue
+        stock = max(0, int(r.get("stockUnits") or 0))
+        used = max(0, int(r.get("dispensed30d") or 0))
+        out[k] = {"stockUnits": stock, "dispensed30d": used}
+    return out
 
 
 def _hospital_load(dates: list[date], counts: np.ndarray, mean: np.ndarray):

@@ -4,7 +4,7 @@ import {
   TestTubes, ScanEye, Radar, Beaker, LineChart,
   Siren, BedDouble, Scissors, Ambulance, Droplets, ClipboardCheck,
   Gauge, Map, Pill, Search as SearchIcon, FileBarChart, Building2,
-  UserPlus, CalendarCheck, UsersRound, RefreshCw, QrCode, BrainCircuit, Sparkles,
+  UserPlus, CalendarCheck, UsersRound, RefreshCw, QrCode, Sparkles,
   type LucideIcon,
 } from "lucide-react";
 
@@ -56,7 +56,6 @@ export const portalNav: Record<PortalKey, NavItem[]> = {
   ],
   analytics: [
     { href: "/analytics/ai-center", icon: Sparkles, labelKey: "nav.analytics.aiCenter", live: true },
-    { href: "/analytics/ai-strategist", icon: BrainCircuit, labelKey: "nav.analytics.aiStrategist", live: true },
     { href: "/analytics/ministries", icon: Building2, labelKey: "nav.analytics.ministries", live: true },
     { href: "/analytics/overview", icon: Gauge, labelKey: "nav.analytics.overview", live: true },
     { href: "/analytics/uhia-coverage", icon: ShieldCheck, labelKey: "nav.analytics.uhia", live: true },

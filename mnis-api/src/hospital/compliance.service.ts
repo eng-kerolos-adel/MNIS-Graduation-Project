@@ -1,86 +1,67 @@
-import { Controller, Get, Injectable } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { Role } from '@prisma/client';
+import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { Audit, Roles } from '../common/decorators';
+import { AuthUser } from '../common/decorators';
+import { facilityWhere } from '../facilities/facility-scope';
 
+const pct = (part: number, whole: number) =>
+  whole > 0 ? Number(((part / whole) * 100).toFixed(1)) : 0;
+
+/** Monthly quality indicators of the staff member's hospital, all computed from its own records. */
 @Injectable()
-export class HospitalComplianceService {
-  constructor(private prisma: PrismaService) {}
+export class ComplianceService {
+  constructor(private readonly prisma: PrismaService) {}
 
-  async getComplianceMetrics() {
+  async metrics(u: AuthUser) {
+    const scope = facilityWhere(u);
     const now = new Date();
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const thisMonth = { gte: monthStart };
 
-    // ER Wait Times (arrivedAt to calledAt) for COMPLETED visits
-    const completedVisits = await this.prisma.visit.findMany({
-      where: { status: 'COMPLETED', arrivedAt: { gte: startOfMonth } },
-      select: { arrivedAt: true, calledAt: true },
-    });
-
-    let sumWaitMs = 0;
-    let waitCount = 0;
-    for (const v of completedVisits) {
-      if (v.calledAt) {
-        sumWaitMs += v.calledAt.getTime() - v.arrivedAt.getTime();
-        waitCount++;
-      }
-    }
-    const avgWaitMinutes = waitCount > 0 ? Math.round(sumWaitMs / waitCount / 60000) : 0;
-
-    // Bed Occupancy
-    const totalBeds = await this.prisma.bed.count();
-    const occupiedBeds = await this.prisma.bed.count({ where: { status: 'OCCUPIED' } });
-    const bedOccupancyPct = totalBeds > 0 ? (occupiedBeds / totalBeds) * 100 : 0;
-
-    // Er Rejection Rate (approximated by Discharged cases)
-    const erCasesThisMonth = await this.prisma.erCase.count({
-      where: { arrivedAt: { gte: startOfMonth } },
-    });
-    const dischargedCases = await this.prisma.erCase.count({
-      where: { status: 'DISCHARGED', arrivedAt: { gte: startOfMonth } },
-    });
-    const erRejectionRate = erCasesThisMonth > 0 ? (dischargedCases / erCasesThisMonth) * 100 : 0;
-
-    // Average ER Acuity
-    const erCases = await this.prisma.erCase.findMany({
-      where: { arrivedAt: { gte: startOfMonth } },
-      select: { acuity: true },
-    });
-    const avgErAcuity =
-      erCases.length > 0 ? erCases.reduce((sum, c) => sum + c.acuity, 0) / erCases.length : 0;
-
-    // OR Stats
-    const [orCasesThisMonth, orCasesCompleted] = await Promise.all([
-      this.prisma.orCase.count({ where: { scheduledStart: { gte: startOfMonth } } }),
-      this.prisma.orCase.count({
-        where: { status: 'COMPLETED', scheduledStart: { gte: startOfMonth } },
+    const [visits, beds, erByStatus, erAcuity, orByStatus] = await Promise.all([
+      this.prisma.visit.findMany({
+        where: { ...scope, arrivedAt: thisMonth, calledAt: { not: null } },
+        select: { arrivedAt: true, calledAt: true },
+      }),
+      this.prisma.bed.groupBy({ by: ['status'], where: scope, _count: { _all: true } }),
+      this.prisma.erCase.groupBy({
+        by: ['status'],
+        where: { ...scope, arrivedAt: thisMonth },
+        _count: { _all: true },
+      }),
+      this.prisma.erCase.aggregate({
+        where: { ...scope, arrivedAt: thisMonth },
+        _avg: { acuity: true },
+      }),
+      this.prisma.orCase.groupBy({
+        by: ['status'],
+        where: { ...scope, scheduledStart: { gte: monthStart, lt: now } },
+        _count: { _all: true },
       }),
     ]);
-    const orCompletionRate = orCasesThisMonth > 0 ? (orCasesCompleted / orCasesThisMonth) * 100 : 0;
+
+    const waitMs = visits.reduce((s, v) => s + (v.calledAt!.getTime() - v.arrivedAt.getTime()), 0);
+    const totalBeds = beds.reduce((s, b) => s + b._count._all, 0);
+    const occupied = beds.find((b) => b.status === 'OCCUPIED')?._count._all ?? 0;
+    const er = (s: string) => erByStatus.find((r) => r.status === s)?._count._all ?? 0;
+    const erTotal = erByStatus.reduce((s, r) => s + r._count._all, 0);
+    const or = (s: string) => orByStatus.find((r) => r.status === s)?._count._all ?? 0;
+    const orDue = orByStatus.reduce((s, r) => s + r._count._all, 0);
 
     return {
-      avgWaitMinutes,
-      bedOccupancyPct,
-      erRejectionRate,
-      totalAdmissionsThisMonth: erCasesThisMonth,
-      avgErAcuity,
-      orCasesThisMonth,
-      orCompletionRate,
+      avgWaitMinutes: visits.length ? Math.round(waitMs / visits.length / 60_000) : 0,
+      bedOccupancyPct: pct(occupied, totalBeds),
+      totalBeds,
+      occupiedBeds: occupied,
+      erCasesThisMonth: erTotal,
+      totalAdmissionsThisMonth: er('ADMITTED'),
+      erAdmissionRate: pct(er('ADMITTED'), erTotal),
+      /** Share of ER patients transferred out to another facility. */
+      erReferredOutRate: pct(er('REFERRED'), erTotal),
+      avgErAcuity: Number((erAcuity._avg.acuity ?? 0).toFixed(1)),
+      orCasesThisMonth: orDue,
+      /** Of the operations due so far this month, the share completed. */
+      orCompletionRate: pct(or('COMPLETED'), orDue),
+      orCancelledThisMonth: or('CANCELLED'),
     };
-  }
-}
-
-@ApiTags('hospital-compliance')
-@ApiBearerAuth()
-@Audit('HOSPITAL_COMPLIANCE')
-@Roles(Role.HOSPITAL_STAFF)
-@Controller('hospital/compliance')
-export class HospitalComplianceController {
-  constructor(private svc: HospitalComplianceService) {}
-
-  @Get()
-  getMetrics() {
-    return this.svc.getComplianceMetrics();
   }
 }

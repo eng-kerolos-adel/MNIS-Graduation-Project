@@ -124,3 +124,30 @@ def test_arabic_parsing():
     assert find_syndromes("في نزلات معوية كتير؟")[0].key == "ENTERIC_GI"
     assert "beds" in find_topics("نسبة إشغال الأسرة كام")
     assert "drugs" in find_topics("في نقص في الأدوية؟")
+
+
+def test_real_capacity_and_stock_replace_synthetic_values():
+    data = synthetic.generate(
+        TODAY,
+        mode="blended",
+        capacity_rows=[{"governorate": "ASWAN", "beds": 40, "occupied": 39, "icuBeds": 4, "icuOccupied": 4}],
+        supply_rows=[
+            {"drugClass": "ORS", "stockUnits": 300, "dispensed30d": 900},
+            {"drugClass": "INSULIN", "stockUnits": 50, "dispensed30d": 0},
+        ],
+    )
+    ins = Insights(data)
+    aswan = next(r for r in ins.capacity if r["governorate"]["code"] == "ASWAN")
+    assert aswan["source"] == "live" and aswan["bedOccupancyPct"] == 97.5 and aswan["level"] == "CRITICAL"
+    assert aswan["projected14dPct"] is None  # no trend is claimed from a single real snapshot
+    ors = next(r for r in ins.supply if r["key"] == "ORS")
+    assert ors["source"] == "live" and ors["daysOfCover"] == 10.0 and ors["level"] == "HIGH"
+    insulin = next(r for r in ins.supply if r["key"] == "INSULIN")
+    assert insulin["daysOfCover"] is None and insulin["level"] is None
+    # synthetic mode ignores real rows entirely
+    assert synthetic.generate(TODAY, mode="synthetic", capacity_rows=[{"governorate": "ASWAN", "beds": 40, "occupied": 1}]).live_capacity == {}
+    # facts and recommendations still render with unknown values
+    from app import qa
+    from app.engine import recommend
+    assert "None" not in "\n".join(qa.collect_facts(ins, "إيه وضع المستشفيات والأدوية في أسوان؟"))
+    assert all("None" not in r["rationaleAr"] for r in recommend.build(ins))

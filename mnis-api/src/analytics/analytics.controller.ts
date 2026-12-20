@@ -3,9 +3,9 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import { Audit, Roles } from '../common/decorators';
 import { TtlCache } from '../common/ttl-cache';
-import { EpidemiologyEngineService } from './epidemiology-engine.service';
+import { DirectivesService } from './directives.service';
 import { AnalyticsService } from './analytics.service';
-import { StrategicAssistantDto, StrategicDirectiveDto } from './dto/analytics.dto';
+import { StrategicDirectiveDto } from './dto/analytics.dto';
 
 @ApiTags('analytics')
 @ApiBearerAuth()
@@ -18,7 +18,7 @@ export class AnalyticsController {
 
   constructor(
     private svc: AnalyticsService,
-    private epi: EpidemiologyEngineService,
+    private directives: DirectivesService,
   ) {}
 
   @Get('overview')
@@ -63,21 +63,9 @@ export class AnalyticsController {
     return this.svc.getKpis();
   }
 
-  @Get('strategic-forecast')
-  @Roles(Role.EXECUTIVE)
-  getStrategicForecast() {
-    return this.cache.wrap('strategicForecast', 60_000, () => this.epi.computeStrategicForecast());
-  }
-
-  @Post('strategic-assistant')
-  @Roles(Role.EXECUTIVE)
-  askStrategicAssistant(@Body() dto: StrategicAssistantDto) {
-    return this.epi.askStrategicAssistant(dto.prompt, dto.locale ?? 'ar', dto.focusGovernorate);
-  }
-
   @Post('strategic-directive')
   @Roles(Role.EXECUTIVE)
   broadcastDirective(@Body() dto: StrategicDirectiveDto) {
-    return this.epi.broadcastStrategicDirective(dto);
+    return this.directives.broadcast(dto);
   }
 }

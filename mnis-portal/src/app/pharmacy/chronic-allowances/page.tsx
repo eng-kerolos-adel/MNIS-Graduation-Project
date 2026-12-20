@@ -23,6 +23,9 @@ export default function ChronicAllowancesPage() {
   const [allowances, setAllowances] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [dispenseQty, setDispenseQty] = useState<Record<string, number>>({});
+  // This pharmacy's stock lines (the units of a quota come out of one of them).
+  const [stock, setStock] = useState<any[]>([]);
+  const [stockChoice, setStockChoice] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: "ok" | "err"; msg: string } | null>(null);
 
@@ -59,8 +62,16 @@ export default function ChronicAllowancesPage() {
     setLoading(true);
     try {
       const pid = patientId(p);
-      const list = await api.getChronicAllowances(pid);
+      const [list, inv] = await Promise.all([api.getChronicAllowances(pid), api.getPharmacyInventory()]);
       setAllowances(list);
+      setStock(inv);
+      const pre: Record<string, string> = {};
+      list.forEach((a: any) => {
+        const first = String(a.nameEn ?? a.medicationEn ?? "").toLowerCase().split(/\s+/)[0];
+        const match = inv.find((s: any) => s.quantity > 0 && first && String(s.nameEn).toLowerCase().includes(first));
+        if (match) pre[a.id] = match.id;
+      });
+      setStockChoice(pre);
       const initQty: Record<string, number> = {};
       list.forEach((a: any) => { initQty[a.id] = 1; });
       setDispenseQty(initQty);
@@ -73,11 +84,16 @@ export default function ChronicAllowancesPage() {
 
   const handleDispense = async (a: any) => {
     const qty = Number(dispenseQty[a.id] ?? 1);
+    const inventoryId = stockChoice[a.id];
     if (qty <= 0) return;
+    if (!inventoryId) {
+      setToast({ type: "err", msg: isAr ? "اختر سطر المخزون الذي سيُصرف منه الدواء" : "Choose the stock line to dispense from" });
+      return;
+    }
     setBusyId(a.id);
     setToast(null);
     try {
-      await api.dispenseAllowance(a.id, qty);
+      await api.dispenseAllowance(a.id, qty, inventoryId);
       setToast({
         type: "ok",
         msg: isAr ? `تم صرف ${qty} وحدة من ${a.medicationAr || a.medicationEn} بنجاح` : `Dispensed ${qty} unit(s) of ${a.medicationEn}`,
@@ -233,6 +249,20 @@ export default function ChronicAllowancesPage() {
                           </div>
                         </div>
 
+                        <select
+                          value={stockChoice[a.id] ?? ""}
+                          onChange={(e) => setStockChoice({ ...stockChoice, [a.id]: e.target.value })}
+                          disabled={remaining === 0 || busyId === a.id}
+                          aria-label={isAr ? "سطر المخزون" : "Stock line"}
+                          className="mt-3 w-full px-2.5 py-1.5 rounded-lg border border-outline-variant/40 bg-surface-container-low text-xs"
+                        >
+                          <option value="">{isAr ? "اختر من مخزون الصيدلية..." : "Choose from pharmacy stock..."}</option>
+                          {stock.map((s: any) => (
+                            <option key={s.id} value={s.id} disabled={s.quantity <= 0}>
+                              {(isAr ? s.nameAr : s.nameEn) + " — " + (isAr ? "متاح " : "on hand ") + s.quantity}
+                            </option>
+                          ))}
+                        </select>
                         <div className="pt-3 border-t border-outline-variant/40 flex items-center gap-2">
                           <input
                             type="number"

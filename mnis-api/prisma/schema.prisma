@@ -224,6 +224,8 @@ model User {
   facilityEn         String? // which hospital/clinic/lab they belong to (display name, kept in sync with facility)
   facilityAr         String?
   facilityId         String?
+  /// For a clinic assistant (RECEPTIONIST): the doctor whose clinic they run.
+  assistsDoctorId    String?
   governorate        String?
   city               String?
   district           String?
@@ -245,6 +247,8 @@ model User {
 
   patient               Patient?               @relation(fields: [patientId], references: [id])
   facility              Facility?              @relation(fields: [facilityId], references: [id], onDelete: SetNull)
+  assistsDoctor         User?                  @relation("DoctorAssistants", fields: [assistsDoctorId], references: [id], onDelete: SetNull)
+  assistants            User[]                 @relation("DoctorAssistants")
   refreshTokens         RefreshToken[]
   auditLogs             AuditLog[]
   pushTokens            PushToken[]
@@ -255,6 +259,7 @@ model User {
   @@index([role, isActive, governorate])
   @@index([role, facilityEn])
   @@index([facilityId, role])
+  @@index([assistsDoctorId])
 }
 
 // ─────────────────────────────────────────────
@@ -283,6 +288,18 @@ model Facility {
   referralsReceived Referral[]           @relation("ReferralTargetFacility")
   prescriptions     Prescription[]       @relation("PrescriptionPharmacy")
   labSamples        LabSample[]          @relation("LabSampleFacility")
+  beds              Bed[]                @relation("BedFacility")
+  erCases           ErCase[]             @relation("ErFacility")
+  orCases           OrCase[]             @relation("OrFacility")
+  bloodUnits        BloodUnit[]          @relation("BloodUnitFacility")
+  drugInventory     DrugInventory[]      @relation("DrugInventoryFacility")
+  pharmacyClaims    PharmacyClaim[]      @relation("ClaimFacility")
+  settlements       PharmacySettlement[] @relation("SettlementFacility")
+  reagents          Reagent[]            @relation("ReagentFacility")
+  labInstruments    LabInstrument[]      @relation("LabInstrumentFacility")
+  radiologyUploads  RadiologyUpload[]    @relation("RadiologyFacility")
+  visits            Visit[]              @relation("VisitFacility")
+  appointments      Appointment[]        @relation("AppointmentFacility")
 
   @@unique([type, nameEn])
   @@index([type, isActive, governorate])
@@ -537,22 +554,29 @@ model DoctorSchedule {
 }
 
 model Visit {
-  id          String      @id @default(uuid())
-  patientId   String
-  ticketNo    String
-  reasonEn    String
-  reasonAr    String
-  status      VisitStatus @default(WAITING)
-  isEmergency Boolean     @default(false)
-  doctorId    String?
-  arrivedAt   DateTime    @default(now())
-  calledAt    DateTime?
-  completedAt DateTime?
+  id            String      @id @default(uuid())
+  patientId     String
+  ticketNo      String
+  reasonEn      String
+  reasonAr      String
+  status        VisitStatus @default(WAITING)
+  isEmergency   Boolean     @default(false)
+  doctorId      String?
+  arrivedAt     DateTime    @default(now())
+  calledAt      DateTime?
+  completedAt   DateTime?
+  /// Vital signs recorded at the clinic for this visit (e.g. "BP 120/80, HR 72").
+  vitalsSummary String?
 
-  patient Patient @relation(fields: [patientId], references: [id])
+  /// Facility that owns this record (null = not yet assigned by an admin).
+  facilityId String?
+
+  patient  Patient   @relation(fields: [patientId], references: [id])
+  facility Facility? @relation("VisitFacility", fields: [facilityId], references: [id], onDelete: SetNull)
 
   @@index([status, isEmergency, arrivedAt])
   @@index([patientId])
+  @@index([facilityId, status, arrivedAt])
 }
 
 model Appointment {
@@ -568,10 +592,14 @@ model Appointment {
   decidedById   String?
   decidedAt     DateTime?
   note          String?
+  /// Clinic or lab the appointment is at (the provider's facility).
+  facilityId    String?
   createdAt     DateTime          @default(now())
 
-  patient Patient @relation(fields: [patientId], references: [id])
+  patient  Patient   @relation(fields: [patientId], references: [id])
+  facility Facility? @relation("AppointmentFacility", fields: [facilityId], references: [id], onDelete: SetNull)
 
+  @@index([facilityId, type, status])
   @@index([status, preferredDate])
   @@index([patientId])
   @@index([doctorId, status])
@@ -619,19 +647,22 @@ model Prescription {
 }
 
 model PrescriptionItem {
-  id                  String  @id @default(uuid())
-  prescriptionId      String
-  nameEn              String
-  nameAr              String
-  form                String?
-  dose                String
-  frequencyEn         String
-  frequencyAr         String
-  durationDays        Int
-  quantity            Int
-  substitutionAllowed Boolean @default(true)
+  id                   String  @id @default(uuid())
+  prescriptionId       String
+  nameEn               String
+  nameAr               String
+  form                 String?
+  dose                 String
+  frequencyEn          String
+  frequencyAr          String
+  durationDays         Int
+  quantity             Int
+  substitutionAllowed  Boolean @default(true)
   /// Populated when isChronic=true: monthly unit allowance
-  monthlyAllowance    Int?
+  monthlyAllowance     Int?
+  /// Stock line the pharmacist dispensed this item from, and its unit price at that moment.
+  dispensedInventoryId String?
+  unitPrice            Float?
 
   prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
 
@@ -675,13 +706,18 @@ model PharmacyClaim {
   status          ClaimStatus @default(PENDING)
   settlementId    String? // set once included in a settlement batch
 
+  /// Facility that owns this record (null = not yet assigned by an admin).
+  facilityId String?
+
   prescription Prescription        @relation(fields: [prescriptionId], references: [id])
   patient      Patient             @relation(fields: [patientId], references: [id])
   settlement   PharmacySettlement? @relation(fields: [settlementId], references: [id])
+  facility     Facility?           @relation("ClaimFacility", fields: [facilityId], references: [id], onDelete: SetNull)
 
   @@index([patientId])
   @@index([status])
   @@index([settlementId])
+  @@index([facilityId, status])
 }
 
 /// Monthly reconciliation batch submitted to the insurance company.
@@ -696,9 +732,13 @@ model PharmacySettlement {
   status        ClaimStatus @default(PENDING)
   createdAt     DateTime    @default(now())
 
-  claims PharmacyClaim[]
+  /// Facility that owns this record (null = not yet assigned by an admin).
+  facilityId String?
 
-  @@unique([periodYear, periodMonth])
+  claims   PharmacyClaim[]
+  facility Facility?       @relation("SettlementFacility", fields: [facilityId], references: [id], onDelete: SetNull)
+
+  @@unique([facilityId, periodYear, periodMonth])
 }
 
 /// Monthly chronic-medication allowance per patient per prescription item.
@@ -733,10 +773,15 @@ model DrugInventory {
   quantity   Int       @default(0)
   reorderAt  Int       @default(10) // low-stock threshold
   unitCost   Float?
+  /// Facility that owns this record (null = not yet assigned by an admin).
+  facilityId String?
   updatedAt  DateTime  @updatedAt
   createdAt  DateTime  @default(now())
 
+  facility Facility? @relation("DrugInventoryFacility", fields: [facilityId], references: [id], onDelete: SetNull)
+
   @@index([nameEn])
+  @@index([facilityId, quantity])
 }
 
 // ─────────────────────────────────────────────
@@ -826,25 +871,37 @@ model Reagent {
   expiryDate DateTime?
   supplierEn String?
   supplierAr String?
-  updatedAt  DateTime  @updatedAt
-  createdAt  DateTime  @default(now())
+
+  /// Facility that owns this record (null = not yet assigned by an admin).
+  facilityId String?
+  updatedAt  DateTime @updatedAt
+  createdAt  DateTime @default(now())
+
+  facility Facility? @relation("ReagentFacility", fields: [facilityId], references: [id], onDelete: SetNull)
 
   @@index([nameEn])
+  @@index([facilityId])
 }
 
 /// Lab instrument/analyser tracked for QC/calibration.
 model LabInstrument {
-  id                String   @id @default(uuid())
+  id                String  @id @default(uuid())
   nameEn            String
   nameAr            String
   serialNo          String?
   locationEn        String?
   locationAr        String?
-  calibIntervalDays Int      @default(30)
-  isActive          Boolean  @default(true)
-  createdAt         DateTime @default(now())
+  calibIntervalDays Int     @default(30)
+  isActive          Boolean @default(true)
+
+  /// Facility that owns this record (null = not yet assigned by an admin).
+  facilityId String?
+  createdAt  DateTime @default(now())
 
   calibrations CalibrationRecord[]
+  facility     Facility?           @relation("LabInstrumentFacility", fields: [facilityId], references: [id], onDelete: SetNull)
+
+  @@index([facilityId])
 }
 
 /// Individual calibration run for an instrument.
@@ -864,20 +921,32 @@ model CalibrationRecord {
 
 /// Radiology image/PDF uploads by lab technicians (plain files, not DICOM).
 model RadiologyUpload {
-  id            String   @id @default(uuid())
+  id            String  @id @default(uuid())
   patientId     String
   uploadedById  String // LAB_TECH user id
   titleEn       String
   titleAr       String
   mimeType      String // "image/jpeg" | "image/png" | "application/pdf"
   fileSizeBytes Int
-  fileBase64    String   @db.Text
+  fileBase64    String  @db.Text
   notes         String?
-  createdAt     DateTime @default(now())
+  /// X-Ray | CT | MRI | Ultrasound | Mammography | Other
+  modality      String?
+  bodyPartEn    String?
+  bodyPartAr    String?
+  /// Radiologist's findings (encrypted at rest).
+  findingsEn    String? @db.Text
+  findingsAr    String? @db.Text
 
-  patient Patient @relation(fields: [patientId], references: [id])
+  /// Facility that owns this record (null = not yet assigned by an admin).
+  facilityId String?
+  createdAt  DateTime @default(now())
+
+  patient  Patient   @relation(fields: [patientId], references: [id])
+  facility Facility? @relation("RadiologyFacility", fields: [facilityId], references: [id], onDelete: SetNull)
 
   @@index([patientId, createdAt])
+  @@index([facilityId, createdAt])
 }
 
 // ─────────────────────────────────────────────
@@ -888,16 +957,22 @@ model Bed {
   id         String    @id @default(uuid())
   wardEn     String
   wardAr     String
-  bedNumber  String    @unique
+  bedNumber  String
   status     BedStatus @default(AVAILABLE)
   patientId  String?
   acuity     Int?
   admittedAt DateTime?
+  /// Facility that owns this record (null = not yet assigned by an admin).
+  facilityId String?
 
-  patient Patient? @relation(fields: [patientId], references: [id])
-  orCases OrCase[]
+  patient  Patient?  @relation(fields: [patientId], references: [id])
+  orCases  OrCase[]
+  facility Facility? @relation("BedFacility", fields: [facilityId], references: [id], onDelete: SetNull)
 
+  /// A bed number is unique inside its hospital.
+  @@unique([facilityId, bedNumber])
   @@index([patientId])
+  @@index([facilityId, status])
 }
 
 model ErCase {
@@ -916,11 +991,16 @@ model ErCase {
   /// Populated when this ER case was triggered by a critical referral
   referralId  String?
 
-  patient Patient @relation(fields: [patientId], references: [id])
+  /// Facility that owns this record (null = not yet assigned by an admin).
+  facilityId String?
+
+  patient  Patient   @relation(fields: [patientId], references: [id])
+  facility Facility? @relation("ErFacility", fields: [facilityId], references: [id], onDelete: SetNull)
 
   @@index([status, acuity])
   @@index([patientId])
   @@index([arrivedAt])
+  @@index([facilityId, status])
 }
 
 /// Per-unit blood bank inventory (not just totals per type).
@@ -937,8 +1017,16 @@ model BloodUnit {
   usedAt      DateTime?
   disposedAt  DateTime?
   notes       String?
+  /// PACKED_RBC | WHOLE_BLOOD | PLASMA | PLATELETS | CRYO
+  component   String          @default("PACKED_RBC")
+  volumeMl    Int             @default(450)
+  /// Facility that owns this record (null = not yet assigned by an admin).
+  facilityId  String?
+
+  facility Facility? @relation("BloodUnitFacility", fields: [facilityId], references: [id], onDelete: SetNull)
 
   @@index([bloodType, status])
+  @@index([facilityId, status])
   @@index([expiresAt, status])
 }
 
@@ -960,13 +1048,18 @@ model OrCase {
   createdById    String
   createdAt      DateTime     @default(now())
 
-  patient Patient @relation(fields: [patientId], references: [id])
-  bed     Bed?    @relation(fields: [bedId], references: [id])
+  /// Facility that owns this record (null = not yet assigned by an admin).
+  facilityId String?
+
+  patient  Patient   @relation(fields: [patientId], references: [id])
+  bed      Bed?      @relation(fields: [bedId], references: [id])
+  facility Facility? @relation("OrFacility", fields: [facilityId], references: [id], onDelete: SetNull)
 
   @@index([scheduledStart, status])
   @@index([surgeonId])
   @@index([patientId])
   @@index([bedId])
+  @@index([facilityId, scheduledStart])
 }
 
 // ─────────────────────────────────────────────
@@ -1064,4 +1157,25 @@ model ShareToken {
   patient Patient @relation(fields: [patientId], references: [id])
 
   @@index([patientId])
+}
+
+enum RecommendationStatus {
+  OPEN
+  IN_PROGRESS
+  DONE
+  REJECTED
+}
+
+/// The ministry's follow-up on an AI recommendation (keyed by the recommendation's stable id,
+/// e.g. "outbreak:ASYUT:ENTERIC_GI").
+model RecommendationFollowUp {
+  id               String               @id @default(uuid())
+  recommendationId String               @unique
+  status           RecommendationStatus @default(OPEN)
+  note             String?
+  updatedById      String
+  updatedAt        DateTime             @updatedAt
+  createdAt        DateTime             @default(now())
+
+  @@index([status])
 }

@@ -13,3 +13,8 @@ export class UpdateVisitStatusDto {
   @IsEnum(VisitStatus) status: VisitStatus;
   @IsOptional() @IsString() @MaxLength(300) vitalsSummary?: string;
 }
+
+export class CallNextDto {
+  /** Another doctor of the same facility (hospital staff calling for a doctor). */
+  @IsOptional() @IsUUID() doctorId?: string;
+}

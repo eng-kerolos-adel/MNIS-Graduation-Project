@@ -125,13 +125,21 @@ def collect_facts(ins: Insights, question: str, locale: str = "ar") -> list[str]
             name = r["governorate"]["ar"] if ar else r["governorate"]["en"]
             if ar:
                 facts.append(
-                    f"مستشفيات {name}: إشغال الأسرة {r['bedOccupancyPct']}%، العناية المركزة {r['icuOccupancyPct']}%، "
-                    f"المتاح {r['freeBeds']:,} سرير، والمتوقع بعد 14 يومًا {r['projected14dPct']}% — {_capacity_verdict(r['level'], ar)}."
+                    f"مستشفيات {name}: إشغال الأسرة {r['bedOccupancyPct']}%"
+                    + (f"، العناية المركزة {r['icuOccupancyPct']}%" if r["icuOccupancyPct"] is not None else "")
+                    + f"، المتاح {r['freeBeds']:,} سرير"
+                    + (f"، والمتوقع بعد 14 يومًا {r['projected14dPct']}%" if r["projected14dPct"] is not None else "")
+                    + (" (بيانات حقيقية من المنظومة)" if r["source"] == "live" else "")
+                    + f" — {_capacity_verdict(r['level'], ar)}."
                 )
             else:
                 facts.append(
-                    f"{name} hospitals: beds {r['bedOccupancyPct']}% occupied, ICU {r['icuOccupancyPct']}%, "
-                    f"{r['freeBeds']:,} beds free, projected {r['projected14dPct']}% in 14 days — {_capacity_verdict(r['level'], ar)}."
+                    f"{name} hospitals: beds {r['bedOccupancyPct']}% occupied"
+                    + (f", ICU {r['icuOccupancyPct']}%" if r["icuOccupancyPct"] is not None else "")
+                    + f", {r['freeBeds']:,} beds free"
+                    + (f", projected {r['projected14dPct']}% in 14 days" if r["projected14dPct"] is not None else "")
+                    + (" (real MNIS data)" if r["source"] == "live" else "")
+                    + f" — {_capacity_verdict(r['level'], ar)}."
                 )
 
     if "drugs" in topics:
@@ -148,11 +156,17 @@ def collect_facts(ins: Insights, question: str, locale: str = "ar") -> list[str]
                 + " — the safety line is 14 days." if at_risk else "Conclusion: no medicine is below the 14-day safety line."
             )
         for d in ins.supply:
+            if d["daysOfCover"] is None:
+                facts.append(
+                    f"مخزون {d['ar']}: {d['stockUnits']:,} وحدة، ولم يُصرف منه شيء خلال 30 يومًا (لا يمكن تقدير مدة الكفاية)."
+                    if ar else f"{d['en']} stock: {d['stockUnits']:,} units, nothing dispensed in 30 days (cover cannot be estimated)."
+                )
+                continue
             verdict = _SUPPLY_VERDICT_AR[d["level"]] if ar else _SUPPLY_VERDICT_EN[d["level"]]
             if ar:
-                facts.append(f"مخزون {d['ar']}: يكفي {d['daysOfCover']} يوم (الاستهلاك المتوقع {d['dailyUseForecast']:,} وحدة يوميًا) — {verdict}.")
+                facts.append(f"مخزون {d['ar']}: يكفي {d['daysOfCover']} يوم (الاستهلاك {d['dailyUseForecast']:,} وحدة يوميًا) — {verdict}.")
             else:
-                facts.append(f"{d['en']} stock covers {d['daysOfCover']} days ({d['dailyUseForecast']:,} units/day forecast) — {verdict}.")
+                facts.append(f"{d['en']} stock covers {d['daysOfCover']} days ({d['dailyUseForecast']:,} units/day) — {verdict}.")
         recs = [r for r in build_recommendations(ins) if r["category"] == "SUPPLY"]
         for r in recs[:3]:
             facts.append(f"توصية ({r['timeframeAr']}): {r['actionsAr'][0]}." if ar else f"Recommendation ({r['timeframeEn']}): {r['actionsEn'][0]}.")

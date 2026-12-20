@@ -22,28 +22,31 @@ export default function SurgicalSchedulePage() {
   const [form, setForm] = useState({
     patientId: "",
     surgeonId: "",
-    theaterCode: "OR-01",
-    procedureEn: "Laparoscopic Cholecystectomy",
-    procedureAr: "استئصال المرارة بالمنظار الجراحي",
-    scheduledAt: new Date(Date.now() + 3600000).toISOString().slice(0, 16),
-    estimatedMins: 90,
+    theaterCode: "",
+    procedureEn: "",
+    procedureAr: "",
+    scheduledAt: "",
+    estimatedMins: 60,
   });
+  const [patientQuery, setPatientQuery] = useState("");
+  const findPatients = async () => {
+    if (patientQuery.trim().length < 2) return;
+    try {
+      const hits = await api.searchPatients(patientQuery.trim());
+      setPatients(hits);
+      setForm((f) => ({ ...f, patientId: hits[0] ? patientId(hits[0]) : "" }));
+    } catch (err: any) {
+      setToast({ type: "err", msg: err?.message ?? "Search failed" });
+    }
+  };
   const [toast, setToast] = useState<{ type: "ok" | "err"; msg: string } | null>(null);
 
   const load = async () => {
     setLoading(true);
     try {
-      const [orList, docList, patList] = await Promise.all([
-        api.getOrCases(),
-        api.getDoctors(),
-        api.searchPatients(""),
-      ]);
+      const [orList, docList] = await Promise.all([api.getOrCases(), api.getDoctors()]);
       setCases(orList);
       setDoctors(docList);
-      setPatients(patList);
-      if (patList.length > 0 && !form.patientId) {
-        setForm((f) => ({ ...f, patientId: patientId(patList[0]!), surgeonId: docList[0]?.id ?? "" }));
-      }
     } catch (err: any) {
       setToast({ type: "err", msg: err?.message ?? "Failed to load surgical schedule" });
     } finally {
@@ -55,9 +58,14 @@ export default function SurgicalSchedulePage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!form.patientId || !form.surgeonId || !form.theaterCode.trim() || form.procedureEn.trim().length < 2 || form.procedureAr.trim().length < 2 || !form.scheduledAt) {
+      setToast({ type: "err", msg: isAr ? "أكمل المريض والجراح والغرفة واسم العملية بالعربية والإنجليزية والموعد" : "Fill patient, surgeon, theatre, procedure (both languages) and time" });
+      return;
+    }
     try {
       await api.createOrCase({
         ...form,
+        theaterNo: form.theaterCode.trim(),
         scheduledAt: new Date(form.scheduledAt).toISOString(),
       });
       setToast({ type: "ok", msg: isAr ? "تمت جدولة العملية الجراحية بنجاح" : "Surgical procedure scheduled" });
@@ -111,11 +119,16 @@ export default function SurgicalSchedulePage() {
           <form onSubmit={handleCreate} className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs text-on-surface-variant mb-1">{isAr ? "المريض" : "Patient"}</label>
+              <div className="mb-1 flex gap-1">
+                <input value={patientQuery} onChange={(e) => setPatientQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void findPatients(); } }} placeholder={isAr ? "ابحث بالاسم أو MTI" : "Search name or MTI"} className="w-full px-3 py-2 rounded-lg border border-outline-variant/40 bg-surface-container-low text-sm" />
+                <button type="button" onClick={findPatients} className="rounded-lg bg-primary px-3 text-xs font-semibold text-on-primary">{isAr ? "بحث" : "Find"}</button>
+              </div>
               <select
                 value={form.patientId}
                 onChange={(e) => setForm({ ...form, patientId: e.target.value })}
                 className="w-full px-3 py-2 rounded-lg border border-outline-variant/40 bg-surface-container-low text-sm"
               >
+                <option value="">{isAr ? "— اختر المريض —" : "— choose patient —"}</option>
                 {patients.map((p) => (
                   <option key={patientId(p)} value={patientId(p)}>
                     {pick(p.fullName)} ({p.mti})
@@ -130,6 +143,7 @@ export default function SurgicalSchedulePage() {
                 onChange={(e) => setForm({ ...form, surgeonId: e.target.value })}
                 className="w-full px-3 py-2 rounded-lg border border-outline-variant/40 bg-surface-container-low text-sm"
               >
+                <option value="">{isAr ? "— اختر الجراح —" : "— choose surgeon —"}</option>
                 {doctors.map((d) => (
                   <option key={d.id} value={d.id}>
                     {isAr ? d.fullNameAr : d.fullNameEn}

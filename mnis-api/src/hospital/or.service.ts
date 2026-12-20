@@ -1,213 +1,154 @@
-import {
-  Controller,
-  Get,
-  Post,
-  Patch,
-  Param,
-  ParseUUIDPipe,
-  Body,
-  Query,
-  Injectable,
-  BadRequestException,
-} from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { Role, OrCaseStatus } from '@prisma/client';
-import { IsString, IsOptional, IsEnum, IsUUID, IsNumber } from 'class-validator';
-import { CryptoService } from '../common/crypto.service';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { OrCase, Prisma, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { Audit, CurrentUser, AuthUser, Roles } from '../common/decorators';
+import { AuthUser } from '../common/decorators';
+import { CryptoService } from '../common/crypto.service';
+import { FacilitiesService } from '../facilities/facilities.service';
+import { assertFacilityRecord, facilityWhere } from '../facilities/facility-scope';
+import { CreateOrCaseDto, UpdateOrCaseDto } from './dto/or.dto';
+import { OR_ACTIVE, OR_TRANSITIONS } from './hospital.constants';
 
-// --- DTOs ---
-export class CreateOrCaseDto {
-  @IsUUID()
-  patientId: string;
-  @IsUUID()
-  surgeonId: string;
-  @IsOptional()
-  @IsUUID()
-  bedId?: string;
-  @IsString()
-  procedureEn: string;
-  @IsString()
-  procedureAr: string;
-  @IsOptional()
-  @IsString()
-  theaterNo?: string;
-  @IsOptional()
-  @IsString()
-  theaterCode?: string;
-  @IsOptional()
-  @IsString()
-  scheduledStart?: string;
-  @IsOptional()
-  @IsString()
-  scheduledEnd?: string;
-  @IsOptional()
-  @IsString()
-  scheduledAt?: string;
-  @IsOptional()
-  @IsNumber()
-  estimatedMins?: number;
-  @IsOptional()
-  @IsString()
-  anaesthesiaEn?: string;
-  @IsOptional()
-  @IsString()
-  anaesthesiaAr?: string;
-  @IsOptional()
-  @IsString()
-  notes?: string;
-}
+const caseInclude = {
+  patient: { select: { mti: true, fullNameEn: true, fullNameAr: true } },
+  bed: { select: { wardEn: true, bedNumber: true } },
+} satisfies Prisma.OrCaseInclude;
 
-export class UpdateOrCaseDto {
-  @IsEnum(OrCaseStatus)
-  status: OrCaseStatus;
-  @IsOptional()
-  @IsString()
-  notes?: string;
-}
+type CaseRow = Prisma.OrCaseGetPayload<{ include: typeof caseInclude }>;
 
-// --- Service ---
+/** Operating theatre schedule of a hospital, with theatre and surgeon double-booking checks. */
 @Injectable()
 export class OrService {
   constructor(
-    private prisma: PrismaService,
-    private crypto: CryptoService,
+    private readonly prisma: PrismaService,
+    private readonly crypto: CryptoService,
+    private readonly facilities: FacilitiesService,
   ) {}
 
-  async listCases(u: AuthUser, date?: string) {
-    let whereClause = {};
+  async list(u: AuthUser, date?: string) {
+    let range: Prisma.OrCaseWhereInput = {};
     if (date) {
-      const startOfDay = new Date(date);
-      startOfDay.setHours(0, 0, 0, 0);
-      const endOfDay = new Date(date);
-      endOfDay.setHours(23, 59, 59, 999);
-      whereClause = { scheduledStart: { gte: startOfDay, lte: endOfDay } };
+      const start = new Date(date);
+      start.setHours(0, 0, 0, 0);
+      const end = new Date(start.getTime() + 86_400_000);
+      range = { scheduledStart: { gte: start, lt: end } };
     }
-
-    const [cases, doctors, actor] = await Promise.all([
-      this.prisma.orCase.findMany({
-        where: whereClause,
-        include: {
-          patient: { select: { mti: true, fullNameEn: true, fullNameAr: true } },
-          bed: { select: { wardEn: true, bedNumber: true } },
-        },
-        orderBy: { scheduledStart: 'asc' },
-      }),
-      this.prisma.user.findMany({
-        where: { role: 'DOCTOR' },
-        select: { id: true, fullNameEn: true, fullNameAr: true, facilityEn: true },
-      }),
-      this.prisma.user.findUnique({ where: { id: u.id }, select: { facilityEn: true } }),
-    ]);
-
-    const docMap = new Map(doctors.map((d) => [d.id, d]));
-    const mapped = cases.map((c) => {
-      const surgeon = docMap.get(c.surgeonId) ||
-        doctors[0] || {
-          id: '',
-          fullNameEn: 'Dr. Tarek El-Masry',
-          fullNameAr: 'د. طارق المصري',
-          facilityEn: null,
-        };
-      return {
-        ...c,
-        theaterCode: c.theaterNo || 'OR-01',
-        scheduledAt: c.scheduledStart,
-        surgeon,
-      };
+    const cases = await this.prisma.orCase.findMany({
+      where: { ...facilityWhere(u), ...range },
+      include: caseInclude,
+      orderBy: { scheduledStart: 'asc' },
+      take: 500,
     });
-
-    if (u.role === Role.HOSPITAL_STAFF && actor?.facilityEn) {
-      const myFac = actor.facilityEn.trim().toLowerCase();
-      return mapped.filter((c) => {
-        if (c.createdById === u.id) return true;
-        const surgFac = (c.surgeon?.facilityEn ?? '').trim().toLowerCase();
-        const bedWard = (c.bed?.wardEn ?? '').trim().toLowerCase();
-        if (bedWard && bedWard.includes(myFac)) return true;
-        if (surgFac && surgFac === myFac) return true;
-        return !bedWard.includes(' — ');
-      });
-    }
-
-    return mapped;
+    return this.present(cases);
   }
 
-  async createCase(dto: CreateOrCaseDto, createdById: string) {
-    const startStr =
-      dto.scheduledStart || dto.scheduledAt || new Date(Date.now() + 3600000).toISOString();
-    const start = new Date(startStr);
-    const estMins = dto.estimatedMins || 90;
+  async create(dto: CreateOrCaseDto, u: AuthUser) {
+    const facility = await this.facilities.requireOwn(u, ['HOSPITAL']);
+    const startRaw = dto.scheduledStart ?? dto.scheduledAt;
+    if (!startRaw) throw new BadRequestException('SCHEDULED_START_REQUIRED');
+    const start = new Date(startRaw);
     const end = dto.scheduledEnd
       ? new Date(dto.scheduledEnd)
-      : new Date(start.getTime() + estMins * 60000);
-    if (start >= end) throw new BadRequestException('scheduledStart must be before scheduledEnd');
+      : dto.estimatedMins
+        ? new Date(start.getTime() + dto.estimatedMins * 60_000)
+        : null;
+    if (!end) throw new BadRequestException('SCHEDULED_END_OR_DURATION_REQUIRED');
+    if (start >= end) throw new BadRequestException('OR_END_BEFORE_START');
+    if (start.getTime() < Date.now() - 5 * 60_000)
+      throw new BadRequestException('OR_START_IN_PAST');
+    const theater = (dto.theaterNo ?? dto.theaterCode)?.trim();
+    if (!theater) throw new BadRequestException('THEATER_REQUIRED');
 
-    const theater = dto.theaterNo || dto.theaterCode || 'OR-01';
+    const [surgeon, patient] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: dto.surgeonId },
+        select: { role: true, isActive: true },
+      }),
+      this.prisma.patient.findUnique({ where: { id: dto.patientId }, select: { id: true } }),
+    ]);
+    if (!surgeon || surgeon.role !== Role.DOCTOR || !surgeon.isActive)
+      throw new BadRequestException('SURGEON_NOT_FOUND');
+    if (!patient) throw new BadRequestException('PATIENT_NOT_FOUND');
+    if (dto.bedId) {
+      const bed = await this.prisma.bed.findUnique({
+        where: { id: dto.bedId },
+        select: { facilityId: true },
+      });
+      if (!bed || bed.facilityId !== facility.id) throw new BadRequestException('BED_NOT_FOUND');
+    }
+
+    // Overlap: same theatre in this hospital, or the same surgeon anywhere, in an active case.
+    const overlap = await this.prisma.orCase.findFirst({
+      where: {
+        status: { in: OR_ACTIVE },
+        scheduledStart: { lt: end },
+        scheduledEnd: { gt: start },
+        OR: [{ facilityId: facility.id, theaterNo: theater }, { surgeonId: dto.surgeonId }],
+      },
+      select: { theaterNo: true, surgeonId: true },
+    });
+    if (overlap) {
+      throw new ConflictException(
+        overlap.surgeonId === dto.surgeonId ? 'SURGEON_DOUBLE_BOOKED' : 'THEATER_DOUBLE_BOOKED',
+      );
+    }
 
     const created = await this.prisma.orCase.create({
       data: {
         patientId: dto.patientId,
         surgeonId: dto.surgeonId,
         bedId: dto.bedId,
-        procedureEn: dto.procedureEn,
-        procedureAr: dto.procedureAr,
+        procedureEn: dto.procedureEn.trim(),
+        procedureAr: dto.procedureAr.trim(),
         theaterNo: theater,
         scheduledStart: start,
         scheduledEnd: end,
-        anaesthesiaEn: dto.anaesthesiaEn || 'General Anaesthesia',
-        anaesthesiaAr: dto.anaesthesiaAr || 'تخدير كلي',
+        anaesthesiaEn: dto.anaesthesiaEn?.trim() || null,
+        anaesthesiaAr: dto.anaesthesiaAr?.trim() || null,
         notes: this.crypto.sealField(dto.notes),
-        createdById,
+        createdById: u.id,
+        facilityId: facility.id,
       },
-      include: {
-        patient: { select: { mti: true, fullNameEn: true, fullNameAr: true } },
-        bed: { select: { wardEn: true, bedNumber: true } },
+      include: caseInclude,
+    });
+    return (await this.present([created]))[0];
+  }
+
+  async update(id: string, dto: UpdateOrCaseDto, u: AuthUser) {
+    const current = assertFacilityRecord(
+      await this.prisma.orCase.findUnique({ where: { id } }),
+      u,
+      'OR_CASE_NOT_FOUND',
+    );
+    if (dto.status !== current.status && !OR_TRANSITIONS[current.status].includes(dto.status)) {
+      throw new BadRequestException('OR_INVALID_TRANSITION');
+    }
+    const changed = await this.prisma.orCase.updateMany({
+      where: { id, status: current.status },
+      data: {
+        status: dto.status,
+        ...(dto.notes !== undefined && { notes: this.crypto.sealField(dto.notes) }),
       },
     });
-    return {
-      ...created,
-      theaterCode: created.theaterNo || 'OR-01',
-      scheduledAt: created.scheduledStart,
-    };
+    if (changed.count === 0) throw new ConflictException('OR_CASE_CHANGED_RETRY');
+    const row = await this.prisma.orCase.findUniqueOrThrow({ where: { id }, include: caseInclude });
+    return (await this.present([row]))[0];
   }
 
-  async updateCase(id: string, dto: UpdateOrCaseDto) {
-    const updated = await this.prisma.orCase.update({
-      where: { id },
-      data: dto,
-    });
-    return {
-      ...updated,
-      theaterCode: updated.theaterNo || 'OR-01',
-      scheduledAt: updated.scheduledStart,
-    };
-  }
-}
-
-// --- Controller ---
-@ApiTags('hospital-or')
-@ApiBearerAuth()
-@Audit('OR_CASE')
-@Roles(Role.HOSPITAL_STAFF, Role.DOCTOR)
-@Controller('hospital/or-cases')
-export class OrController {
-  constructor(private svc: OrService) {}
-
-  @Get()
-  list(@CurrentUser() user: AuthUser, @Query('date') date?: string) {
-    return this.svc.listCases(user, date);
-  }
-
-  @Post()
-  @Roles(Role.HOSPITAL_STAFF, Role.DOCTOR)
-  create(@Body() dto: CreateOrCaseDto, @CurrentUser() user: AuthUser) {
-    return this.svc.createCase(dto, user.id);
-  }
-
-  @Patch(':id')
-  @Roles(Role.HOSPITAL_STAFF, Role.DOCTOR)
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateOrCaseDto) {
-    return this.svc.updateCase(id, dto);
+  /** Adds the surgeon's name and the fields the portal reads (theaterCode, scheduledAt). */
+  private async present(cases: CaseRow[]) {
+    const surgeonIds = [...new Set(cases.map((c) => c.surgeonId))];
+    const surgeons = surgeonIds.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: surgeonIds } },
+          select: { id: true, fullNameEn: true, fullNameAr: true },
+        })
+      : [];
+    const byId = new Map(surgeons.map((s) => [s.id, s]));
+    return cases.map((c: CaseRow & Partial<OrCase>) => ({
+      ...c,
+      theaterCode: c.theaterNo,
+      scheduledAt: c.scheduledStart,
+      surgeon: byId.get(c.surgeonId) ?? null,
+    }));
   }
 }

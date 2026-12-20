@@ -913,7 +913,7 @@ class _SovereignSummaryHub extends StatelessWidget {
                           const SizedBox(width: 8),
                           StatusBadge(
                             label:
-                                '${op['theaterNo'] ?? 'OR-01'} • ${op['status'] ?? 'SCHEDULED'}',
+                                '${op['theaterNo'] ?? '—'} • ${op['status'] ?? ''}',
                             backgroundColor: cs.tertiaryContainer,
                             textColor: cs.onTertiaryContainer,
                             fontSize: 10,

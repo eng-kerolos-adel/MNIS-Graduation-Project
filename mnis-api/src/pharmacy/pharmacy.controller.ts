@@ -1,93 +1,88 @@
-import { Controller, Get, Post, Patch, Param, ParseUUIDPipe, Body, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { Role, ClaimStatus } from '@prisma/client';
-import { Audit, CurrentUser, AuthUser, Roles } from '../common/decorators';
-import { PharmacyService } from './pharmacy.service';
+import { Role } from '@prisma/client';
+import { Audit, AuthUser, CurrentUser, Roles } from '../common/decorators';
+import { AllowancesService } from './allowances.service';
+import { ClaimsService } from './claims.service';
+import { InventoryService } from './inventory.service';
 import {
+  ClaimsQueryDto,
   CreateClaimDto,
+  CreateDrugDto,
   DispenseAllowanceDto,
   RunSettlementDto,
-  CreateDrugDto,
   UpdateDrugDto,
 } from './dto/pharmacy.dto';
 
-// --- Controller ---
+/** Pharmacy back office. Stock, claims and settlements are always the caller's own pharmacy's. */
 @ApiTags('pharmacy')
 @ApiBearerAuth()
 @Audit('PHARMACY')
+@Roles(Role.PHARMACIST)
 @Controller('pharmacy')
 export class PharmacyController {
-  constructor(private svc: PharmacyService) {}
+  constructor(
+    private readonly inventory: InventoryService,
+    private readonly claims: ClaimsService,
+    private readonly allowances: AllowancesService,
+  ) {}
 
-  // Claims
-  @Post('claims')
-  @Roles(Role.PHARMACIST)
-  createClaim(@Body() dto: CreateClaimDto, @CurrentUser() user: AuthUser) {
-    return this.svc.createClaim(dto, user.id);
+  // ---------- Inventory ----------
+  @Get('inventory') listInventory(@CurrentUser() u: AuthUser) {
+    return this.inventory.list(u);
   }
 
-  @Get('claims')
-  @Roles(Role.PHARMACIST)
-  listClaims(
-    @Query('status') status?: ClaimStatus,
-    @Query('month') month?: string,
-    @Query('year') year?: string,
+  @Post('inventory') createDrug(@Body() dto: CreateDrugDto, @CurrentUser() u: AuthUser) {
+    return this.inventory.create(dto, u);
+  }
+
+  @Patch('inventory/:id') updateDrug(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateDrugDto,
+    @CurrentUser() u: AuthUser,
   ) {
-    return this.svc.listClaims(
-      status,
-      month ? parseInt(month) : undefined,
-      year ? parseInt(year) : undefined,
-    );
+    return this.inventory.update(id, dto, u);
   }
 
-  @Patch('claims/:id/submit')
-  @Roles(Role.PHARMACIST)
-  submitClaim(@Param('id', ParseUUIDPipe) id: string) {
-    return this.svc.submitClaim(id);
+  // ---------- Claims ----------
+  @Post('claims') createClaim(@Body() dto: CreateClaimDto, @CurrentUser() u: AuthUser) {
+    return this.claims.create(dto, u);
   }
 
-  // Settlements
-  @Get('settlements')
-  @Roles(Role.PHARMACIST)
-  listSettlements() {
-    return this.svc.listSettlements();
+  @Get('claims') listClaims(@Query() q: ClaimsQueryDto, @CurrentUser() u: AuthUser) {
+    return this.claims.list(u, q);
   }
 
-  @Post('settlements/run')
-  @Roles(Role.PHARMACIST)
-  runSettlement(@Body() dto: RunSettlementDto, @CurrentUser() user: AuthUser) {
-    return this.svc.runSettlement(dto, user.id);
+  @Patch('claims/:id/submit') submitClaim(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() u: AuthUser,
+  ) {
+    return this.claims.submit(id, u);
   }
 
-  // Allowances
-  @Get('allowances/patient/:patientId')
-  @Roles(Role.PHARMACIST, Role.DOCTOR)
-  getAllowances(@Param('patientId', ParseUUIDPipe) patientId: string) {
-    return this.svc.getAllowances(patientId);
+  // ---------- Settlements ----------
+  @Get('settlements') listSettlements(@CurrentUser() u: AuthUser) {
+    return this.claims.listSettlements(u);
   }
 
-  @Post('allowances/dispense')
-  @Roles(Role.PHARMACIST)
-  dispenseAllowance(@Body() dto: DispenseAllowanceDto) {
-    return this.svc.dispenseAllowance(dto);
+  @Post('settlements/run') runSettlement(
+    @Body() dto: RunSettlementDto,
+    @CurrentUser() u: AuthUser,
+  ) {
+    return this.claims.runSettlement(dto, u);
   }
 
-  // Inventory
-  @Get('inventory')
-  @Roles(Role.PHARMACIST)
-  getInventory() {
-    return this.svc.getInventory();
+  // ---------- Chronic allowances ----------
+  @Get('allowances/patient/:patientId') @Roles(Role.PHARMACIST, Role.DOCTOR) allowancesFor(
+    @Param('patientId', ParseUUIDPipe) patientId: string,
+  ) {
+    return this.allowances.forPatient(patientId);
   }
 
-  @Post('inventory')
-  @Roles(Role.PHARMACIST)
-  createDrug(@Body() dto: CreateDrugDto) {
-    return this.svc.createDrug(dto);
-  }
-
-  @Patch('inventory/:id')
-  @Roles(Role.PHARMACIST)
-  updateDrug(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateDrugDto) {
-    return this.svc.updateDrug(id, dto);
+  @Post('allowances/dispense') dispenseAllowance(
+    @Body() dto: DispenseAllowanceDto,
+    @CurrentUser() u: AuthUser,
+  ) {
+    return this.allowances.dispense(dto, u);
   }
 }

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useCachedState } from "@/lib/hooks/useCachedState";
-import { BedDouble, HeartPulse, Sparkles, ShieldAlert } from "lucide-react";
+import { BedDouble, HeartPulse, Plus, Sparkles, ShieldAlert } from "lucide-react";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { useToast } from "@/lib/toast/ToastProvider";
@@ -14,6 +14,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { StatCard } from "@/components/ui/StatCard";
 import { DonutRing } from "@/components/charts/DonutRing";
+import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
+import { Input } from "@/components/ui/Input";
 import { pick } from "@/lib/utils/format";
 import { cn } from "@/lib/utils/cn";
 
@@ -40,6 +43,25 @@ export default function BedsIcuPage() {
   const handleError = useApiError();
   const [beds, setBeds] = useCachedState<Bed[]>("hospital/beds-icu:beds", []);
   const [wardFilter, setWardFilter] = useState<string>("all");
+  const [addOpen, setAddOpen] = useState(false);
+  const [newBed, setNewBed] = useState({ wardEn: "", wardAr: "", bedNumber: "" });
+  const [saving, setSaving] = useState(false);
+  const canManage = me?.role === "HOSPITAL_STAFF";
+
+  async function addBed() {
+    if (!newBed.wardEn.trim() || !newBed.wardAr.trim() || !newBed.bedNumber.trim()) return;
+    setSaving(true);
+    try {
+      await api.createBed({ wardEn: newBed.wardEn.trim(), wardAr: newBed.wardAr.trim(), bedNumber: newBed.bedNumber.trim() });
+      push("success", locale === "ar" ? "تمت إضافة السرير" : "Bed added");
+      setNewBed({ ...newBed, bedNumber: "" });
+      await load();
+    } catch (e) {
+      handleError(e);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const load = useCallback(async () => { try { setBeds(await api.getBeds()); } catch (e) { handleError(e); } }, [handleError]);
   useEffect(() => { void load(); }, [load]);
@@ -50,7 +72,7 @@ export default function BedsIcuPage() {
   const occupied = beds.filter((b) => b.status === "occupied").length;
   const available = beds.filter((b) => b.status === "available").length;
   const occupancyPct = beds.length ? Math.round((occupied / beds.length) * 100) : 0;
-  const icuCritical = beds.filter((b) => b.ward.en.startsWith("ICU") && (b.acuity ?? 5) <= 2).length;
+  const icuCritical = beds.filter((b) => /icu|intensive|critical care|عناية/i.test(`${b.ward.en} ${b.ward.ar}`) && (b.acuity ?? 5) <= 2).length;
 
   // OCCUPIED is reached only by admitting an ER case (server rule); staff can release/reserve/clean/maintain.
   async function cycleStatus(bed: Bed) {
@@ -65,8 +87,27 @@ export default function BedsIcuPage() {
       <PageHeader
         icon={BedDouble}
         title={locale === "ar" ? "إدارة الأسرة والعناية المركزة" : "Bed & ICU capacity management"}
-        badge={(locale === "ar" ? me?.facilityAr : me?.facilityEn) || (locale === "ar" ? "مركز إدارة الأسرة والعناية" : "Hospital Bed & ICU Center")}
+        badge={(locale === "ar" ? me?.facilityAr : me?.facilityEn) || undefined}
+        actions={
+          canManage ? (
+            <Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setAddOpen(true)}>
+              {locale === "ar" ? "إضافة سرير" : "Add bed"}
+            </Button>
+          ) : undefined
+        }
       />
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title={locale === "ar" ? "إضافة سرير جديد" : "Add a bed"}>
+        <div className="flex flex-col gap-3">
+          <label className="flex flex-col gap-1 text-sm font-medium">{locale === "ar" ? "القسم (بالإنجليزية)" : "Ward (English)"}<Input placeholder="ICU" value={newBed.wardEn} onChange={(e) => setNewBed({ ...newBed, wardEn: e.target.value })} /></label>
+          <label className="flex flex-col gap-1 text-sm font-medium">{locale === "ar" ? "القسم (بالعربية)" : "Ward (Arabic)"}<Input placeholder="العناية المركزة" value={newBed.wardAr} onChange={(e) => setNewBed({ ...newBed, wardAr: e.target.value })} /></label>
+          <label className="flex flex-col gap-1 text-sm font-medium">{locale === "ar" ? "رقم السرير" : "Bed number"}<Input placeholder="ICU-01" value={newBed.bedNumber} onChange={(e) => setNewBed({ ...newBed, bedNumber: e.target.value })} /></label>
+          <p className="text-xs text-on-surface-variant">{locale === "ar" ? "رقم السرير لا يتكرر داخل نفس المستشفى. اسم القسم الذي يحتوي على ICU أو عناية يُحسب ضمن أسرة العناية المركزة." : "A bed number is unique within your hospital. Wards named ICU / عناية count as intensive care."}</p>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setAddOpen(false)}>{locale === "ar" ? "إغلاق" : "Close"}</Button>
+            <Button loading={saving} onClick={addBed}>{locale === "ar" ? "إضافة" : "Add"}</Button>
+          </div>
+        </div>
+      </Modal>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <StatCard icon={BedDouble} label={locale === "ar" ? "أسرة متاحة" : "Available beds"} value={available} tone="success" />

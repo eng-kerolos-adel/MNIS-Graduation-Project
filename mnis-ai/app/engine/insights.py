@@ -85,38 +85,60 @@ class Insights:
         d = self.data
         rows = []
         for gi, g in enumerate(GOVERNORATES):
-            occ = d.bed_occupancy[gi]
-            slope = np.polyfit(np.arange(14), occ[-14:], 1)[0]
-            projected = float(np.clip(occ[-1] + slope * 14 * 0.6, 0, 1))
-            icu = d.icu_occupancy[gi, -1]
+            live = d.live_capacity.get(gi)
+            if live:
+                # Real MNIS hospitals: today's snapshot only, so no trend or projection is claimed.
+                beds, icu_beds = live["beds"], live["icuBeds"]
+                occ_now = live["occupied"] / beds
+                icu_now = live["icuOccupied"] / icu_beds if icu_beds else None
+                trend, projected, source = None, None, "live"
+            else:
+                beds, icu_beds = int(d.beds_total[gi]), int(d.icu_total[gi])
+                occ = d.bed_occupancy[gi]
+                slope = np.polyfit(np.arange(14), occ[-14:], 1)[0]
+                occ_now = float(occ[-1])
+                icu_now = float(d.icu_occupancy[gi, -1])
+                trend = (occ[-1] - occ[-15]) * 100
+                projected = float(np.clip(occ[-1] + slope * 14 * 0.6, 0, 1))
+                source = "synthetic"
             level = None
-            if occ[-1] >= 0.92 or icu >= 0.97 or projected >= 0.97:
+            proj = projected if projected is not None else occ_now
+            icu_v = icu_now if icu_now is not None else 0.0
+            if occ_now >= 0.92 or icu_v >= 0.97 or proj >= 0.97:
                 level = "CRITICAL"
-            elif occ[-1] >= 0.85 or icu >= 0.92 or projected >= 0.9:
+            elif occ_now >= 0.85 or icu_v >= 0.92 or proj >= 0.9:
                 level = "HIGH"
-            elif occ[-1] >= 0.8:
+            elif occ_now >= 0.8:
                 level = "WATCH"
             rows.append({
                 "governorate": {"code": g.code, "ar": g.ar, "en": g.en},
-                "beds": int(d.beds_total[gi]),
-                "icuBeds": int(d.icu_total[gi]),
-                "bedOccupancyPct": _r(occ[-1] * 100),
-                "icuOccupancyPct": _r(icu * 100),
-                "trend14dPctPoints": _r((occ[-1] - occ[-15]) * 100),
-                "projected14dPct": _r(projected * 100),
-                "freeBeds": int(round(d.beds_total[gi] * (1 - occ[-1]))),
+                "beds": beds,
+                "icuBeds": icu_beds,
+                "bedOccupancyPct": _r(occ_now * 100),
+                "icuOccupancyPct": _r(icu_now * 100) if icu_now is not None else None,
+                "trend14dPctPoints": _r(trend) if trend is not None else None,
+                "projected14dPct": _r(projected * 100) if projected is not None else None,
+                "freeBeds": int(round(beds * (1 - occ_now))),
                 "level": level,
+                "source": source,
             })
         rows.sort(key=lambda r: r["bedOccupancyPct"], reverse=True)
         return rows
 
     @cached_property
     def national_capacity(self) -> dict:
-        d = self.data
-        beds = d.beds_total.sum()
-        occ = float((d.bed_occupancy[:, -1] * d.beds_total).sum() / beds)
-        icu = float((d.icu_occupancy[:, -1] * d.icu_total).sum() / d.icu_total.sum())
-        return {"beds": int(beds), "bedOccupancyPct": _r(occ * 100), "icuOccupancyPct": _r(icu * 100)}
+        rows = self.capacity
+        beds = sum(r["beds"] for r in rows)
+        occupied = sum(r["beds"] - r["freeBeds"] for r in rows)
+        icu_rows = [r for r in rows if r["icuOccupancyPct"] is not None and r["icuBeds"]]
+        icu_beds = sum(r["icuBeds"] for r in icu_rows)
+        icu_occ = sum(r["icuBeds"] * r["icuOccupancyPct"] / 100 for r in icu_rows)
+        return {
+            "beds": int(beds),
+            "bedOccupancyPct": _r(occupied / beds * 100 if beds else 0),
+            "icuOccupancyPct": _r(icu_occ / icu_beds * 100 if icu_beds else 0),
+            "liveGovernorates": sum(1 for r in rows if r["source"] == "live"),
+        }
 
     # ---------- supply ----------
     @cached_property
@@ -133,21 +155,36 @@ class Insights:
         s_index = {s.key: i for i, s in enumerate(SYNDROMES)}
         rows = []
         for k, drug in enumerate(DRUG_CLASSES):
-            future_use = drug.baseline_units + sum(w * fc[:, s_index[key]] for key, w in drug.drivers.items())
-            daily = float(np.mean(future_use))
-            recent = float(d.drug_use[k, -7:].mean())
-            cover = float(d.drug_stock[k] / daily) if daily > 0 else 999.0
-            level = "CRITICAL" if cover < 7 else "HIGH" if cover < 14 else "WATCH" if cover < 21 else None
+            live = d.live_supply.get(k)
+            if live:
+                # Real MNIS stock; consumption is what pharmacies actually dispensed in 30 days.
+                stock = live["stockUnits"]
+                recent = live["dispensed30d"] / 30
+                daily = recent
+                cover = stock / daily if daily > 0 else None
+                change, source = None, "live"
+            else:
+                future_use = drug.baseline_units + sum(w * fc[:, s_index[key]] for key, w in drug.drivers.items())
+                daily = float(np.mean(future_use))
+                recent = float(d.drug_use[k, -7:].mean())
+                stock = float(d.drug_stock[k])
+                cover = stock / daily if daily > 0 else None
+                change = (daily - recent) / recent * 100 if recent else 0
+                source = "synthetic"
+            level = None
+            if cover is not None:
+                level = "CRITICAL" if cover < 7 else "HIGH" if cover < 14 else "WATCH" if cover < 21 else None
             rows.append({
                 "key": drug.key, "ar": drug.ar, "en": drug.en,
-                "stockUnits": int(d.drug_stock[k]),
+                "stockUnits": int(stock),
                 "dailyUseRecent": int(round(recent)),
                 "dailyUseForecast": int(round(daily)),
-                "demandChangePct": _r((daily - recent) / recent * 100 if recent else 0, 0),
-                "daysOfCover": _r(cover, 1),
+                "demandChangePct": _r(change, 0) if change is not None else None,
+                "daysOfCover": _r(cover, 1) if cover is not None else None,
                 "level": level,
+                "source": source,
             })
-        rows.sort(key=lambda r: r["daysOfCover"])
+        rows.sort(key=lambda r: (r["daysOfCover"] is None, r["daysOfCover"] or 0))
         return rows
 
     # ---------- forecasts for the UI ----------

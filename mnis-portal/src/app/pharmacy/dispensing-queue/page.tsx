@@ -18,6 +18,7 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { StatCard } from "@/components/ui/StatCard";
 import { Tabs } from "@/components/ui/Tabs";
 import { IncomingReferralsCard } from "@/components/referrals/IncomingReferralsCard";
+import { DispenseModal } from "@/components/pharmacy/DispenseModal";
 import { matchesPatientQuery, pick } from "@/lib/utils/format";
 
 const TONE: Record<Prescription["status"], "warning" | "secondary" | "success" | "error" | "neutral"> = {
@@ -89,10 +90,11 @@ export default function DispensingQueuePage() {
     }
   }
 
-  async function dispense(id: string) {
+  const [dispenseId, setDispenseId] = useState<string | null>(null);
+  async function afterDispense(id: string) {
+    setDispenseId(null);
     setBusyId(id);
     try {
-      await api.dispenseRx(id);
       push(
         "success",
         ar
@@ -209,7 +211,7 @@ export default function DispensingQueuePage() {
                   </Button>
                 )}
                 {rx.status === "verified" && (
-                  <Button size="sm" loading={busyId === rx.id} onClick={() => dispense(rx.id)}>
+                  <Button size="sm" loading={busyId === rx.id} onClick={() => setDispenseId(rx.id)}>
                     {ar ? "صرف الآن" : "Dispense now"}
                   </Button>
                 )}
@@ -218,6 +220,12 @@ export default function DispensingQueuePage() {
           ))}
         </CardContent>
       </Card>
+      <DispenseModal
+        rxId={dispenseId}
+        ar={ar}
+        onClose={() => setDispenseId(null)}
+        onDone={() => dispenseId && afterDispense(dispenseId)}
+      />
     </div>
   );
 }

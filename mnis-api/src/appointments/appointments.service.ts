@@ -7,6 +7,8 @@ import {
 import { NotifType, Role } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { issueVisitTicket } from '../queue/visit-ticket';
+import { isNational, myFacilityId } from '../facilities/facility-scope';
 import { CryptoService } from '../common/crypto.service';
 import { AuthUser } from '../common/decorators';
 import { PATIENT_PUBLIC_SELECT } from '../patients/patient.select';
@@ -22,133 +24,65 @@ export class AppointmentsService {
     private notifs: NotificationsService,
   ) {}
 
+  /**
+   * Which appointments a staff member handles:
+   *  - DOCTOR: their own clinic appointments;
+   *  - clinic assistant (RECEPTIONIST linked to a doctor): that doctor's clinic appointments;
+   *  - LAB_TECH: lab appointments of their lab;
+   *  - other facility staff (front desk, hospital staff): appointments of their facility;
+   *  - ADMIN / EXECUTIVE: all.
+   */
   private async resolveStaffScope(u: AuthUser) {
-    const staff = await this.prisma.user.findUnique({
-      where: { id: u.id },
-      select: {
-        id: true,
-        email: true,
-        role: true,
-        specialityEn: true,
-        licenseNo: true,
-        facilityEn: true,
-        facilityAr: true,
-      },
-    });
-    if (!staff)
-      return {
-        kind: 'GLOBAL' as const,
-        doctorId: null as string | null,
-        labUserIds: [] as string[],
-        facilityEn: null as string | null,
-      };
-
-    if (
-      staff.role === Role.RECEPTIONIST &&
-      (staff.specialityEn === 'CLINIC_ASSISTANT' || staff.licenseNo?.startsWith('AST:'))
-    ) {
-      const docEmail = staff.licenseNo?.startsWith('AST:')
-        ? staff.licenseNo.slice(4).trim().toLowerCase()
-        : null;
-      const doc = await this.prisma.user.findFirst({
-        where: {
-          role: Role.DOCTOR,
-          isActive: true,
-          ...(docEmail
-            ? { email: docEmail }
-            : staff.facilityEn
-              ? { facilityEn: staff.facilityEn }
-              : {}),
-        },
-        select: { id: true },
-      });
-      return {
-        kind: 'CLINIC_ASSISTANT' as const,
-        doctorId: doc?.id ?? null,
-        labUserIds: [] as string[],
-        facilityEn: staff.facilityEn,
-      };
-    }
-
-    if (staff.role === Role.DOCTOR) {
+    if (isNational(u))
+      return { kind: 'GLOBAL' as const, doctorId: null as string | null, where: {} };
+    if (u.role === Role.DOCTOR) {
       return {
         kind: 'DOCTOR' as const,
-        doctorId: staff.id,
-        labUserIds: [] as string[],
-        facilityEn: staff.facilityEn,
+        doctorId: u.id,
+        where: { type: 'CLINIC' as const, doctorId: u.id },
       };
     }
-
-    if (staff.role === Role.LAB_TECH) {
-      const labPeers = await this.prisma.user.findMany({
-        where: {
-          role: Role.LAB_TECH,
-          isActive: true,
-          ...(staff.facilityEn ? { facilityEn: staff.facilityEn } : { id: staff.id }),
-        },
-        select: { id: true },
+    if (u.role === Role.RECEPTIONIST) {
+      const me = await this.prisma.user.findUnique({
+        where: { id: u.id },
+        select: { assistsDoctorId: true },
       });
+      if (me?.assistsDoctorId) {
+        return {
+          kind: 'CLINIC_ASSISTANT' as const,
+          doctorId: me.assistsDoctorId,
+          where: { type: 'CLINIC' as const, doctorId: me.assistsDoctorId },
+        };
+      }
+    }
+    const facilityId = myFacilityId(u);
+    if (u.role === Role.LAB_TECH) {
       return {
         kind: 'LAB' as const,
         doctorId: null as string | null,
-        labUserIds: labPeers.map((l) => l.id),
-        facilityEn: staff.facilityEn,
+        where: { type: 'LAB' as const, facilityId },
       };
     }
-
-    return {
-      kind: 'GLOBAL' as const,
-      doctorId: null as string | null,
-      labUserIds: [] as string[],
-      facilityEn: staff.facilityEn,
-    };
+    return { kind: 'FACILITY' as const, doctorId: null as string | null, where: { facilityId } };
   }
 
   private async assertAppointmentInScope(
-    appt: { type: string; doctorId: string | null },
+    appt: { type: string; doctorId: string | null; facilityId: string | null },
     u: AuthUser,
   ) {
     const scope = await this.resolveStaffScope(u);
-    if (scope.kind === 'GLOBAL') return scope;
-    if (scope.kind === 'DOCTOR') {
-      if (appt.type !== 'CLINIC' || (appt.doctorId && appt.doctorId !== u.id)) {
-        throw new ForbiddenException('OUT_OF_FACILITY_SCOPE');
-      }
-      return scope;
-    }
-    if (scope.kind === 'CLINIC_ASSISTANT') {
-      if (
-        appt.type !== 'CLINIC' ||
-        (scope.doctorId && appt.doctorId && appt.doctorId !== scope.doctorId)
-      ) {
-        throw new ForbiddenException('OUT_OF_FACILITY_SCOPE');
-      }
-      return scope;
-    }
-    if (scope.kind === 'LAB') {
-      if (appt.type !== 'LAB' || (appt.doctorId && !scope.labUserIds.includes(appt.doctorId))) {
-        throw new ForbiddenException('OUT_OF_FACILITY_SCOPE');
-      }
-      return scope;
-    }
+    const w = scope.where as { type?: string; doctorId?: string; facilityId?: string };
+    const inScope =
+      (!w.type || appt.type === w.type) &&
+      (!w.doctorId || appt.doctorId === w.doctorId) &&
+      (!w.facilityId || appt.facilityId === w.facilityId);
+    if (!inScope) throw new ForbiddenException('OUT_OF_FACILITY_SCOPE');
     return scope;
   }
 
   // ---- appointments (Clinic Assistant handles only their Doctor's CLINIC; Lab Reception handles only their Lab's LAB) ----
   async listAppointments(u: AuthUser) {
-    const scope = await this.resolveStaffScope(u);
-    const where =
-      scope.kind === 'LAB'
-        ? {
-            type: 'LAB' as const,
-            ...(scope.labUserIds.length ? { doctorId: { in: scope.labUserIds } } : {}),
-          }
-        : scope.kind === 'DOCTOR'
-          ? { type: 'CLINIC' as const, doctorId: u.id }
-          : scope.kind === 'CLINIC_ASSISTANT'
-            ? { type: 'CLINIC' as const, ...(scope.doctorId ? { doctorId: scope.doctorId } : {}) }
-            : {};
-
+    const { where } = await this.resolveStaffScope(u);
     const rows = await this.prisma.appointment.findMany({
       where,
       include: patientInc,
@@ -200,10 +134,15 @@ export class AppointmentsService {
         specialityAr: true,
         facilityEn: true,
         facilityAr: true,
+        facilityId: true,
         licenseNo: true,
       },
     });
     if (!provider) throw new BadRequestException('DOCTOR_NOT_FOUND');
+    // The provider must work where the appointment is (staff cannot move it to another facility).
+    if (existing.facilityId && provider.facilityId !== existing.facilityId) {
+      throw new BadRequestException('PROVIDER_NOT_IN_FACILITY');
+    }
     if (existing.type === 'CLINIC' && provider.role !== Role.DOCTOR) {
       throw new BadRequestException('DOCTOR_NOT_FOUND');
     }
@@ -217,6 +156,7 @@ export class AppointmentsService {
         status: 'CONFIRMED',
         scheduledAt: new Date(dto.scheduledAt),
         doctorId: targetProviderId,
+        facilityId: provider.facilityId ?? existing.facilityId,
         note: dto.note,
         decidedById: u.id,
         decidedAt: new Date(),
@@ -324,20 +264,16 @@ export class AppointmentsService {
       return { appointment: appt, visit: existingVisit };
     }
 
-    const count = await this.prisma.visit.count({
-      where: { arrivedAt: { gte: new Date(new Date().setHours(0, 0, 0, 0)) } },
+    const facilityId = appt.facilityId ?? u.facilityId;
+    if (!facilityId) throw new BadRequestException('FACILITY_REQUIRED');
+    const visit = await issueVisitTicket(this.prisma, {
+      patientId: appt.patientId,
+      facilityId,
+      doctorId: doctorId ?? null,
+      reasonEn: appt.reason,
+      reasonAr: appt.reason,
     });
-    const ticketNo = `A-${count + 1}`;
-    const visit = await this.prisma.visit.create({
-      data: {
-        patientId: appt.patientId,
-        doctorId: doctorId ?? null,
-        reasonEn: appt.reason,
-        reasonAr: appt.reason,
-        ticketNo,
-        status: 'WAITING',
-      },
-    });
+    const ticketNo = visit.ticketNo;
 
     const citizenUser = await this.prisma.user.findUnique({
       where: { patientId: appt.patientId },
@@ -361,7 +297,7 @@ export class AppointmentsService {
   async rejectAppointment(id: string, dto: DecideDto, u: AuthUser) {
     const existing = await this.prisma.appointment.findUnique({
       where: { id },
-      select: { type: true, doctorId: true, status: true },
+      select: { type: true, doctorId: true, status: true, facilityId: true },
     });
     if (!existing || existing.status !== 'REQUESTED')
       throw new BadRequestException('INVALID_STATE_TRANSITION');

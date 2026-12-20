@@ -1,192 +1,121 @@
-import {
-  Controller,
-  Get,
-  NotFoundException,
-  ParseUUIDPipe,
-  Post,
-  Patch,
-  Param,
-  Body,
-  Injectable,
-} from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { Role } from '@prisma/client';
-import { IsNumber, IsString, IsOptional, IsBoolean } from 'class-validator';
+import { Injectable } from '@nestjs/common';
+import { CalibrationRecord, LabInstrument } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { Audit, CurrentUser, AuthUser, Roles } from '../common/decorators';
+import { AuthUser } from '../common/decorators';
+import { FacilitiesService } from '../facilities/facilities.service';
+import { assertFacilityRecord, facilityWhere } from '../facilities/facility-scope';
+import {
+  CreateCalibrationDto,
+  CreateInstrumentDto,
+  UpdateInstrumentDto,
+} from './dto/lab-equipment.dto';
 
-// --- DTOs ---
-export class CreateInstrumentDto {
-  @IsString()
-  nameEn: string;
-  @IsString()
-  nameAr: string;
-  @IsOptional()
-  @IsString()
-  serialNo?: string;
-  @IsOptional()
-  @IsString()
-  code?: string;
-  @IsOptional()
-  @IsString()
-  model?: string;
-  @IsOptional()
-  @IsString()
-  locationEn?: string;
-  @IsOptional()
-  @IsString()
-  locationAr?: string;
-  @IsOptional()
-  @IsNumber()
-  calibIntervalDays?: number;
-}
+type InstrumentRow = LabInstrument & { calibrations: CalibrationRecord[] };
 
-export class UpdateInstrumentDto {
-  @IsOptional() @IsString() nameEn?: string;
-  @IsOptional() @IsString() nameAr?: string;
-  @IsOptional() @IsString() serialNo?: string;
-  @IsOptional() @IsString() locationEn?: string;
-  @IsOptional() @IsString() locationAr?: string;
-  @IsOptional() @IsNumber() calibIntervalDays?: number;
-  @IsOptional() @IsBoolean() isActive?: boolean;
-}
-
-export class CreateCalibrationDto {
-  @IsString()
-  result: string; // 'PASS' | 'FAIL' | 'ADJUSTED'
-  @IsOptional()
-  @IsString()
-  notes?: string;
-}
-
-// --- Service ---
+/**
+ * A lab's analysers and their calibration (quality control) history. Status is derived from the
+ * records: OUT_OF_SERVICE when deactivated, FAILED when the last calibration failed, OVERDUE when
+ * the next calibration date has passed, NOT_CALIBRATED before the first one, otherwise ONLINE.
+ */
 @Injectable()
 export class QcService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly facilities: FacilitiesService,
+  ) {}
 
-  async listInstruments() {
-    const instruments = await this.prisma.labInstrument.findMany({
-      include: {
-        calibrations: { orderBy: { performedAt: 'desc' }, take: 5 },
-      },
+  async list(u: AuthUser) {
+    const rows = await this.prisma.labInstrument.findMany({
+      where: facilityWhere(u),
+      include: { calibrations: { orderBy: { performedAt: 'desc' }, take: 5 } },
+      orderBy: { nameEn: 'asc' },
     });
-
-    const now = new Date();
-    return instruments.map((inst, idx) => {
-      const lastCalib = inst.calibrations[0];
-      const isOverdue = lastCalib ? lastCalib.nextDueAt < now : false;
-      const status =
-        !inst.isActive || lastCalib?.result === 'FAIL'
-          ? 'MAINTENANCE'
-          : isOverdue
-            ? 'CALIBRATING'
-            : 'ONLINE';
-      return {
-        ...inst,
-        code: inst.serialNo || `ANL-0${idx + 1}`,
-        model: inst.locationEn || 'Clinical Chemistry & Immunoassay',
-        status,
-        lastCalibrated: lastCalib?.performedAt || null,
-        nextCalibration: lastCalib?.nextDueAt || null,
-        lastCalibrationDate: lastCalib?.performedAt || null,
-        nextDueAt: lastCalib?.nextDueAt || null,
-        isOverdue,
-      };
-    });
+    return rows.map((r) => this.present(r));
   }
 
-  async createInstrument(dto: CreateInstrumentDto, userId: string) {
-    const { code, model, serialNo, locationEn, locationAr, ...rest } = dto;
-    const inst = await this.prisma.labInstrument.create({
+  async create(dto: CreateInstrumentDto, u: AuthUser) {
+    const lab = await this.facilities.requireOwn(u, ['LAB', 'RADIOLOGY', 'HOSPITAL']);
+    const created = await this.prisma.labInstrument.create({
       data: {
-        ...rest,
-        serialNo: serialNo || code || `ANL-${Date.now().toString().slice(-3)}`,
-        locationEn: locationEn || model || 'Central Lab Wing A',
-        locationAr: locationAr || model || 'المعمل المركزي جـناح أ',
+        nameEn: dto.nameEn.trim(),
+        nameAr: dto.nameAr.trim(),
+        serialNo: (dto.serialNo ?? dto.code)?.trim() || null,
+        locationEn: dto.locationEn?.trim() || null,
+        locationAr: dto.locationAr?.trim() || null,
+        ...(dto.calibIntervalDays && { calibIntervalDays: dto.calibIntervalDays }),
+        facilityId: lab.id,
       },
+      include: { calibrations: true },
     });
-    const nextDue = new Date();
-    nextDue.setDate(nextDue.getDate() + (inst.calibIntervalDays || 30));
-    await this.prisma.calibrationRecord.create({
-      data: {
-        instrumentId: inst.id,
-        performedById: userId,
-        nextDueAt: nextDue,
-        result: 'PASS',
-        notes: 'Initial factory & installation QC verification passed',
-      },
-    });
-    return inst;
+    return this.present(created);
   }
 
-  async updateInstrument(id: string, data: UpdateInstrumentDto) {
-    return this.prisma.labInstrument.update({
+  async update(id: string, dto: UpdateInstrumentDto, u: AuthUser) {
+    assertFacilityRecord(
+      await this.prisma.labInstrument.findUnique({ where: { id } }),
+      u,
+      'INSTRUMENT_NOT_FOUND',
+    );
+    const updated = await this.prisma.labInstrument.update({
       where: { id },
-      data,
+      data: dto,
+      include: { calibrations: { orderBy: { performedAt: 'desc' }, take: 5 } },
     });
+    return this.present(updated);
   }
 
-  async getCalibrations(instrumentId: string) {
+  async calibrations(id: string, u: AuthUser) {
+    assertFacilityRecord(
+      await this.prisma.labInstrument.findUnique({ where: { id } }),
+      u,
+      'INSTRUMENT_NOT_FOUND',
+    );
     return this.prisma.calibrationRecord.findMany({
-      where: { instrumentId },
+      where: { instrumentId: id },
       orderBy: { performedAt: 'desc' },
+      take: 200,
     });
   }
 
-  async addCalibration(instrumentId: string, dto: CreateCalibrationDto, userId: string) {
-    const inst = await this.prisma.labInstrument.findUnique({ where: { id: instrumentId } });
-    if (!inst) throw new NotFoundException('INSTRUMENT_NOT_FOUND');
-
-    const nextDue = new Date();
-    nextDue.setDate(nextDue.getDate() + inst.calibIntervalDays);
-
+  async addCalibration(id: string, dto: CreateCalibrationDto, u: AuthUser) {
+    const inst = assertFacilityRecord(
+      await this.prisma.labInstrument.findUnique({ where: { id } }),
+      u,
+      'INSTRUMENT_NOT_FOUND',
+    );
+    const nextDueAt = new Date(Date.now() + inst.calibIntervalDays * 86_400_000);
     return this.prisma.calibrationRecord.create({
       data: {
-        instrumentId,
-        performedById: userId,
-        nextDueAt: nextDue,
+        instrumentId: id,
+        performedById: u.id,
+        nextDueAt,
         result: dto.result,
-        notes: dto.notes,
+        notes: dto.notes?.trim() || null,
       },
     });
   }
-}
 
-// --- Controller ---
-@ApiTags('lab-qc')
-@ApiBearerAuth()
-@Audit('LAB_QC')
-@Roles(Role.LAB_TECH)
-@Controller('lab/instruments')
-export class QcController {
-  constructor(private svc: QcService) {}
-
-  @Get()
-  list() {
-    return this.svc.listInstruments();
-  }
-
-  @Post()
-  create(@Body() dto: CreateInstrumentDto, @CurrentUser() user: AuthUser) {
-    return this.svc.createInstrument(dto, user.id);
-  }
-
-  @Patch(':id')
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateInstrumentDto) {
-    return this.svc.updateInstrument(id, dto);
-  }
-
-  @Get(':id/calibrations')
-  getCalibrations(@Param('id', ParseUUIDPipe) id: string) {
-    return this.svc.getCalibrations(id);
-  }
-
-  @Post(':id/calibrations')
-  addCalibration(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: CreateCalibrationDto,
-    @CurrentUser() user: AuthUser,
-  ) {
-    return this.svc.addCalibration(id, dto, user.id);
+  private present(inst: InstrumentRow) {
+    const last = inst.calibrations[0];
+    const overdue = !!last && last.nextDueAt < new Date();
+    const status = !inst.isActive
+      ? 'OUT_OF_SERVICE'
+      : !last
+        ? 'NOT_CALIBRATED'
+        : last.result === 'FAIL'
+          ? 'FAILED'
+          : overdue
+            ? 'OVERDUE'
+            : 'ONLINE';
+    return {
+      ...inst,
+      code: inst.serialNo,
+      status,
+      isOverdue: overdue,
+      lastCalibrated: last?.performedAt ?? null,
+      lastCalibrationDate: last?.performedAt ?? null,
+      nextCalibration: last?.nextDueAt ?? null,
+      nextDueAt: last?.nextDueAt ?? null,
+    };
   }
 }

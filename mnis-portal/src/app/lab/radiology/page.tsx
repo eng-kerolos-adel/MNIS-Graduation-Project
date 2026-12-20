@@ -22,10 +22,10 @@ export default function RadiologyPage() {
   const [selectedPatient, setSelectedPatient] = useState<NationalIdentity | null>(null);
   const [studies, setStudies] = useState<any[]>([]);
   const [modality, setModality] = useState("X-Ray");
-  const [bodyPartEn, setBodyPartEn] = useState("Chest PA");
-  const [bodyPartAr, setBodyPartAr] = useState("أشعة صدر أمامية");
-  const [findingsEn, setFindingsEn] = useState("Clear lung fields, normal cardiac silhouette.");
-  const [findingsAr, setFindingsAr] = useState("الرئتان سليمتان وحجم القلب طبيعي.");
+  const [bodyPartEn, setBodyPartEn] = useState("");
+  const [bodyPartAr, setBodyPartAr] = useState("");
+  const [findingsEn, setFindingsEn] = useState("");
+  const [findingsAr, setFindingsAr] = useState("");
   const [fileData, setFileData] = useState<{ mimeType: string; base64: string; name: string } | null>(null);
   const [previewStudy, setPreviewStudy] = useState<any | null>(null);
   const [loading, setLoading] = useState(false);
@@ -86,10 +86,17 @@ export default function RadiologyPage() {
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPatient) return;
+    if (!fileData) {
+      setToast({ type: "err", msg: isAr ? "اختر ملف الأشعة (صورة أو PDF) أولاً" : "Choose the imaging file (image or PDF) first" });
+      return;
+    }
+    if (bodyPartEn.trim().length < 2 || bodyPartAr.trim().length < 2) {
+      setToast({ type: "err", msg: isAr ? "اكتب الجزء الذي تم تصويره بالعربية والإنجليزية" : "Enter the body part in Arabic and English" });
+      return;
+    }
     setUploading(true);
     setToast(null);
     try {
-      const fallbackPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
       await api.uploadRadiology({
         patientId: patientId(selectedPatient),
         modality,
@@ -97,8 +104,8 @@ export default function RadiologyPage() {
         bodyPartAr,
         findingsEn,
         findingsAr,
-        mimeType: fileData?.mimeType ?? "image/png",
-        fileBase64: fileData?.base64 ?? fallbackPng,
+        mimeType: fileData.mimeType,
+        fileBase64: fileData.base64,
       });
       setToast({
         type: "ok",
@@ -204,6 +211,9 @@ export default function RadiologyPage() {
                       <option value="CT">CT Scan (أشعة مقطعية)</option>
                       <option value="MRI">MRI (رنين مغناطيسي)</option>
                       <option value="Ultrasound">Ultrasound (موجات صوتية)</option>
+                      <option value="Mammography">Mammography (أشعة الثدي)</option>
+                      <option value="Fluoroscopy">Fluoroscopy (أشعة تلفزيونية)</option>
+                      <option value="Other">Other (أخرى)</option>
                     </select>
                   </div>
                   <div>

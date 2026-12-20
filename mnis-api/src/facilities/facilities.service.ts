@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -9,6 +10,8 @@ import { AuthStateCache } from '../common/auth-state-cache';
 import { normalizeGovernorate } from '../common/egypt-geo.util';
 import { LIST_LIMIT } from '../common/pagination';
 import { PrismaService } from '../prisma/prisma.service';
+import type { AuthUser } from '../common/decorators';
+import { myFacilityId } from './facility-scope';
 import {
   CreateFacilityDto,
   DepartmentDto,
@@ -119,6 +122,28 @@ export class FacilitiesService {
     });
     if (!f || !f.isActive) throw new BadRequestException('FACILITY_NOT_AVAILABLE');
     if (!allowed.includes(f.type)) throw new BadRequestException('FACILITY_WRONG_TYPE');
+    return f;
+  }
+
+  /**
+   * The facility the staff member works at, checked to be active and of an allowed type
+   * (e.g. only a HOSPITAL can add beds). 403 FACILITY_REQUIRED / FACILITY_WRONG_TYPE otherwise.
+   */
+  async requireOwn(u: AuthUser, allowed: FacilityType[]) {
+    const id = myFacilityId(u);
+    const f = await this.prisma.facility.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        type: true,
+        nameEn: true,
+        nameAr: true,
+        isActive: true,
+        governorate: true,
+      },
+    });
+    if (!f || !f.isActive) throw new ForbiddenException('FACILITY_REQUIRED');
+    if (!allowed.includes(f.type)) throw new ForbiddenException('FACILITY_WRONG_TYPE');
     return f;
   }
 

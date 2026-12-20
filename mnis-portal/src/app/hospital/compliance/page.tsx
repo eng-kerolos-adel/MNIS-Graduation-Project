@@ -89,22 +89,23 @@ export default function CompliancePage() {
           </CardContent>
         </Card>
 
-        {/* ER Rejection Rate */}
+        {/* ER patients transferred out */}
         <Card>
           <CardContent className="p-6">
             <div className="flex justify-between items-start mb-4">
               <div className="p-3 bg-destructive/10 text-destructive rounded-lg">
                 <TrendingDown className="w-6 h-6" />
               </div>
-              <span className={`text-sm font-semibold ${data?.erRejectionRate > 5 ? 'text-destructive' : 'text-success'}`}>
-                {data?.erRejectionRate > 5 ? (ar ? 'مرتفع' : 'High') : (ar ? 'طبيعي' : 'Normal')}
+              <span className={`text-sm font-semibold ${data?.erReferredOutRate > 5 ? 'text-destructive' : 'text-success'}`}>
+                {data?.erReferredOutRate > 5 ? (ar ? 'مرتفع' : 'High') : (ar ? 'طبيعي' : 'Normal')}
               </span>
             </div>
             <div>
-              <p className="text-sm text-muted-foreground">{ar ? "معدل رفض الحالات" : "Cases Rejection Rate"}</p>
+              <p className="text-sm text-muted-foreground">{ar ? "نسبة تحويل حالات الطوارئ لمنشأة أخرى" : "ER patients transferred out"}</p>
               <h3 className="text-3xl font-bold text-destructive mt-1">
-                {(data?.erRejectionRate || 0).toFixed(1)}%
+                {(data?.erReferredOutRate || 0).toFixed(1)}%
               </h3>
+              <p className="text-xs text-muted-foreground mt-1">{ar ? `من ${data?.erCasesThisMonth ?? 0} حالة طوارئ هذا الشهر` : `of ${data?.erCasesThisMonth ?? 0} ER cases this month`}</p>
             </div>
           </CardContent>
         </Card>
@@ -118,7 +119,7 @@ export default function CompliancePage() {
               </div>
             </div>
             <div>
-              <p className="text-sm text-muted-foreground">{ar ? "إجمالي دخول الطوارئ (الشهر)" : "Total ER Admissions (Month)"}</p>
+              <p className="text-sm text-muted-foreground">{ar ? "حالات طوارئ تم حجزها بالمستشفى (الشهر)" : "ER patients admitted (month)"}</p>
               <h3 className="text-3xl font-bold mt-1">
                 {data?.totalAdmissionsThisMonth || 0}
               </h3>

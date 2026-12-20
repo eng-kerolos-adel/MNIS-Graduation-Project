@@ -100,15 +100,13 @@ function setup(referral = makeReferral()) {
     sendToUser: jest.fn().mockResolvedValue(undefined),
   };
   const facilities = {
-    requireReceiving: jest
-      .fn()
-      .mockResolvedValue({
-        id: HOSPITAL_A,
-        type: 'HOSPITAL',
-        nameEn: 'A Hospital',
-        nameAr: 'مستشفى أ',
-        isActive: true,
-      }),
+    requireReceiving: jest.fn().mockResolvedValue({
+      id: HOSPITAL_A,
+      type: 'HOSPITAL',
+      nameEn: 'A Hospital',
+      nameAr: 'مستشفى أ',
+      isActive: true,
+    }),
   };
   const svc = new ReferralsService(
     prisma as never,

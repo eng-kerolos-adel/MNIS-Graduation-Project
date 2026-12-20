@@ -1,207 +1,139 @@
-import {
-  BadRequestException,
-  Controller,
-  Get,
-  NotFoundException,
-  ParseUUIDPipe,
-  Post,
-  Patch,
-  Param,
-  Body,
-  Query,
-  Injectable,
-} from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { Role, BloodUnitStatus } from '@prisma/client';
-import { IsString, IsOptional, IsEnum, IsNumber } from 'class-validator';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { BloodUnit, BloodUnitStatus, Prisma } from '@prisma/client';
+import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { AuthUser } from '../common/decorators';
 import { CryptoService } from '../common/crypto.service';
-import { Audit, Roles } from '../common/decorators';
+import { FacilitiesService } from '../facilities/facilities.service';
+import { assertFacilityRecord, facilityWhere } from '../facilities/facility-scope';
+import { BloodBankQueryDto, CreateBloodUnitDto, UpdateBloodUnitDto } from './dto/blood-bank.dto';
 
-// --- DTOs ---
-export class CreateBloodUnitDto {
-  @IsString()
-  bloodType: string;
-  @IsOptional()
-  @IsString()
-  collectedAt?: string;
-  @IsString()
-  expiresAt: string;
-  @IsOptional()
-  @IsString()
-  unitCode?: string;
-  @IsOptional()
-  @IsString()
-  bagBarcode?: string;
-  @IsOptional()
-  @IsString()
-  component?: string;
-  @IsOptional()
-  @IsNumber()
-  volumeMl?: number;
-  @IsOptional()
-  @IsString()
-  donorName?: string;
-  @IsOptional()
-  @IsString()
-  donorNid?: string;
-}
+const TERMINAL: BloodUnitStatus[] = ['USED', 'DISCARDED', 'EXPIRED'];
+const TRANSITIONS: Record<BloodUnitStatus, BloodUnitStatus[]> = {
+  AVAILABLE: ['RESERVED', 'USED', 'DISCARDED'],
+  RESERVED: ['AVAILABLE', 'USED', 'DISCARDED'],
+  USED: [],
+  DISCARDED: [],
+  EXPIRED: [],
+};
 
-export class UpdateBloodUnitDto {
-  @IsEnum(BloodUnitStatus)
-  status: BloodUnitStatus;
-  @IsOptional()
-  @IsString()
-  usedForId?: string;
-  @IsOptional()
-  @IsString()
-  notes?: string;
-}
-
-// --- Service ---
+/** A hospital's blood bank. Expired units are reported as EXPIRED by date, never served as usable. */
 @Injectable()
 export class BloodBankService {
   constructor(
-    private prisma: PrismaService,
-    private crypto: CryptoService,
+    private readonly prisma: PrismaService,
+    private readonly crypto: CryptoService,
+    private readonly facilities: FacilitiesService,
   ) {}
 
-  private mapUnit(u: any) {
-    let component = 'PACKED_RBC';
-    let volumeMl = 450;
-    if (u.notes && u.notes.includes('|')) {
-      const [comp, vol] = u.notes.split('|');
-      if (comp) component = comp;
-      if (vol && !isNaN(Number(vol))) volumeMl = Number(vol);
-    }
-    const { donorNid: _nid, ...safe } = u;
-    return {
-      ...safe,
-      bagBarcode: u.unitCode,
-      component,
-      volumeMl,
-    };
-  }
-
-  async autoExpire() {
-    return this.prisma.bloodUnit.updateMany({
-      where: {
-        status: BloodUnitStatus.AVAILABLE,
-        expiresAt: { lt: new Date() },
-      },
-      data: { status: BloodUnitStatus.EXPIRED },
-    });
-  }
-
-  async list(bloodType?: string, status?: BloodUnitStatus) {
-    await this.autoExpire(); // Ensure expired units are marked
+  async list(u: AuthUser, q: BloodBankQueryDto) {
+    await this.expireDue(u);
     const rows = await this.prisma.bloodUnit.findMany({
       where: {
-        ...(bloodType && { bloodType }),
-        ...(status && { status }),
+        ...facilityWhere(u),
+        ...(q.bloodType && { bloodType: q.bloodType }),
+        ...(q.status && { status: q.status }),
       },
       orderBy: { expiresAt: 'asc' },
+      take: 1000,
     });
-    return rows.map((u) => this.mapUnit(u));
+    return rows.map((r) => this.present(r));
   }
 
-  async getSummary() {
-    await this.autoExpire();
+  async summary(u: AuthUser) {
+    await this.expireDue(u);
     const grouped = await this.prisma.bloodUnit.groupBy({
       by: ['bloodType', 'status'],
-      _count: { id: true },
+      where: facilityWhere(u),
+      _count: { _all: true },
     });
-
-    return grouped.map((g) => ({
-      bloodType: g.bloodType,
-      status: g.status,
-      count: g._count.id,
-    }));
+    return grouped.map((g) => ({ bloodType: g.bloodType, status: g.status, count: g._count._all }));
   }
 
-  async create(dto: CreateBloodUnitDto) {
-    const code = dto.unitCode || dto.bagBarcode || `BB-${Date.now().toString().slice(-6)}`;
-    const comp = dto.component || 'PACKED_RBC';
-    const vol = dto.volumeMl || 450;
-    const created = await this.prisma.bloodUnit.create({
-      data: {
-        bloodType: dto.bloodType,
-        unitCode: code,
-        donorName: dto.donorName,
-        donorNid: dto.donorNid ? this.crypto.encrypt(dto.donorNid) : undefined,
-        notes: `${comp}|${vol}`,
-        collectedAt: dto.collectedAt ? new Date(dto.collectedAt) : new Date(),
-        expiresAt: new Date(dto.expiresAt),
-      },
-    });
-    return this.mapUnit(created);
+  async create(dto: CreateBloodUnitDto, u: AuthUser) {
+    const facility = await this.facilities.requireOwn(u, ['HOSPITAL']);
+    const expiresAt = new Date(dto.expiresAt);
+    const collectedAt = dto.collectedAt ? new Date(dto.collectedAt) : new Date();
+    if (expiresAt <= collectedAt) throw new BadRequestException('BLOOD_EXPIRY_BEFORE_COLLECTION');
+    const unitCode = (dto.unitCode ?? dto.bagBarcode)?.trim() || this.newBagCode();
+    try {
+      const created = await this.prisma.bloodUnit.create({
+        data: {
+          bloodType: dto.bloodType,
+          unitCode,
+          component: dto.component ?? 'PACKED_RBC',
+          volumeMl: dto.volumeMl ?? 450,
+          donorName: dto.donorName?.trim() || null,
+          donorNid: dto.donorNid ? this.crypto.encrypt(dto.donorNid) : null,
+          notes: dto.notes?.trim() || null,
+          collectedAt,
+          expiresAt,
+          facilityId: facility.id,
+        },
+      });
+      return this.present(created);
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        throw new ConflictException('BLOOD_BAG_CODE_EXISTS');
+      }
+      throw e;
+    }
   }
 
-  async updateStatus(id: string, dto: UpdateBloodUnitDto) {
-    const existing = await this.prisma.bloodUnit.findUnique({ where: { id } });
-    if (!existing) throw new NotFoundException('BLOOD_UNIT_NOT_FOUND');
-
-    const terminalStates: BloodUnitStatus[] = [
-      BloodUnitStatus.USED,
-      BloodUnitStatus.DISCARDED,
-      BloodUnitStatus.EXPIRED,
-    ];
-    if (
-      terminalStates.includes(existing.status) ||
-      (existing.expiresAt < new Date() &&
-        (dto.status === BloodUnitStatus.USED || dto.status === BloodUnitStatus.RESERVED))
-    ) {
+  async updateStatus(id: string, dto: UpdateBloodUnitDto, u: AuthUser) {
+    const unit = assertFacilityRecord(
+      await this.prisma.bloodUnit.findUnique({ where: { id } }),
+      u,
+      'BLOOD_UNIT_NOT_FOUND',
+    );
+    if (TERMINAL.includes(unit.status) || !TRANSITIONS[unit.status].includes(dto.status)) {
       throw new BadRequestException('INVALID_BLOOD_UNIT_STATE');
     }
-
-    const data: any = { status: dto.status };
-    if (dto.notes) {
-      const prefix = existing.notes?.split('|').slice(0, 2).join('|') || 'PACKED_RBC|450';
-      data.notes = `${prefix}|${dto.notes}`;
+    if (unit.expiresAt < new Date() && (dto.status === 'USED' || dto.status === 'RESERVED')) {
+      throw new BadRequestException('BLOOD_UNIT_EXPIRED');
     }
-    if (dto.status === BloodUnitStatus.USED) {
-      data.usedForId = dto.usedForId;
-      data.usedAt = new Date();
-    } else if (dto.status === BloodUnitStatus.DISCARDED) {
-      data.disposedAt = new Date();
+    if (dto.status === 'USED') {
+      if (!dto.usedForId) throw new BadRequestException('TRANSFUSION_PATIENT_REQUIRED');
+      const patient = await this.prisma.patient.findUnique({
+        where: { id: dto.usedForId },
+        select: { id: true },
+      });
+      if (!patient) throw new BadRequestException('PATIENT_NOT_FOUND');
     }
-
-    const updated = await this.prisma.bloodUnit.update({
-      where: { id },
-      data,
+    const now = new Date();
+    const changed = await this.prisma.bloodUnit.updateMany({
+      where: { id, status: unit.status },
+      data: {
+        status: dto.status,
+        ...(dto.notes?.trim() && { notes: dto.notes.trim() }),
+        ...(dto.status === 'USED' && { usedForId: dto.usedForId, usedAt: now }),
+        ...(dto.status === 'DISCARDED' && { disposedAt: now }),
+      },
     });
-    return this.mapUnit(updated);
-  }
-}
-
-// --- Controller ---
-@ApiTags('hospital-blood-bank')
-@ApiBearerAuth()
-@Audit('BLOOD_BANK')
-@Roles(Role.HOSPITAL_STAFF, Role.DOCTOR)
-@Controller('hospital/blood-bank')
-export class BloodBankController {
-  constructor(private svc: BloodBankService) {}
-
-  @Get()
-  list(@Query('bloodType') bloodType?: string, @Query('status') status?: BloodUnitStatus) {
-    return this.svc.list(bloodType, status);
+    if (changed.count === 0) throw new ConflictException('BLOOD_UNIT_CHANGED_RETRY');
+    return this.present(await this.prisma.bloodUnit.findUniqueOrThrow({ where: { id } }));
   }
 
-  @Get('summary')
-  getSummary() {
-    return this.svc.getSummary();
+  /** Marks the user's units whose date has passed as EXPIRED (cheap, indexed). */
+  private expireDue(u: AuthUser) {
+    return this.prisma.bloodUnit.updateMany({
+      where: {
+        ...facilityWhere(u),
+        status: { in: ['AVAILABLE', 'RESERVED'] },
+        expiresAt: { lt: new Date() },
+      },
+      data: { status: 'EXPIRED' },
+    });
   }
 
-  @Post()
-  @Roles(Role.HOSPITAL_STAFF, Role.DOCTOR)
-  create(@Body() dto: CreateBloodUnitDto) {
-    return this.svc.create(dto);
+  private newBagCode() {
+    const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    return `BB-${day}-${randomBytes(3).toString('hex').toUpperCase()}`;
   }
 
-  @Patch(':id')
-  @Roles(Role.HOSPITAL_STAFF, Role.DOCTOR)
-  updateStatus(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateBloodUnitDto) {
-    return this.svc.updateStatus(id, dto);
+  /** Never returns the donor's national ID; keeps the field names the portal reads. */
+  private present(unit: BloodUnit) {
+    const { donorNid: _hidden, ...safe } = unit;
+    return { ...safe, bagBarcode: unit.unitCode, hasDonorNid: Boolean(unit.donorNid) };
   }
 }

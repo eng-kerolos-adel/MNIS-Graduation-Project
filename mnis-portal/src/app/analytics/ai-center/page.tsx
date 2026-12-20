@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
 import { useApiError } from "@/lib/api/useApiError";
+import { useToast } from "@/lib/toast/ToastProvider";
 import { useCachedState } from "@/lib/hooks/useCachedState";
 import {
   api,
@@ -235,7 +236,8 @@ function WarningTab({ ar, overview }: { ar: boolean; overview: AiOverview | null
               <div key={d.key} className="flex items-center justify-between gap-2 text-sm">
                 <span className="truncate">{ar ? d.ar : d.en}</span>
                 <span className="flex items-center gap-2">
-                  <span className="font-bold">{d.daysOfCover}</span>
+                  <span className="font-bold">{d.daysOfCover ?? "—"}</span>
+                  {d.source === "live" && <Badge tone="primary">{ar ? "حقيقي" : "Real"}</Badge>}
                   <LevelBadge level={d.level} ar={ar} />
                 </span>
               </div>
@@ -255,9 +257,12 @@ function WarningTab({ ar, overview }: { ar: boolean; overview: AiOverview | null
                 <span>{ar ? r.governorate.ar : r.governorate.en}</span>
                 <span className="flex items-center gap-2">
                   <span className="font-bold">{r.bedOccupancyPct}%</span>
-                  <span className="text-[11px] text-on-surface-variant">
-                    {ar ? `← ${r.projected14dPct}% بعد 14 يوم` : `→ ${r.projected14dPct}% in 14d`}
-                  </span>
+                  {r.projected14dPct != null && (
+                    <span className="text-[11px] text-on-surface-variant">
+                      {ar ? `← ${r.projected14dPct}% بعد 14 يوم` : `→ ${r.projected14dPct}% in 14d`}
+                    </span>
+                  )}
+                  {r.source === "live" && <Badge tone="primary">{ar ? "حقيقي" : "Real"}</Badge>}
                   <LevelBadge level={r.level} ar={ar} />
                 </span>
               </div>
@@ -393,7 +398,41 @@ function ActionsTab({ ar }: { ar: boolean }) {
       .catch(handleError);
   }, [handleError, setRecs]);
 
+  const { push } = useToast();
   const list = (recs ?? []).filter((r) => filter === "ALL" || r.category === filter);
+
+  async function followUp(rec: AiRecommendation, status: "OPEN" | "IN_PROGRESS" | "DONE" | "REJECTED") {
+    try {
+      await api.setRecommendationFollowUp(rec.id, status);
+      setRecs((all) => (all ?? []).map((r) => (r.id === rec.id ? { ...r, followUp: { status } } : r)));
+    } catch (e) {
+      handleError(e);
+    }
+  }
+
+  /** Turns a recommendation into a ministry directive pushed to hospitals, doctors and pharmacies. */
+  async function broadcast(rec: AiRecommendation) {
+    const ok = window.confirm(ar ? `إرسال هذا التوجيه لكل المنشآت؟
+
+${rec.titleAr}` : `Send this directive to all facilities?
+
+${rec.titleEn}`);
+    if (!ok) return;
+    try {
+      await api.dispatchStrategicDirective({
+        governorate: rec.target,
+        severity: rec.priority === "CRITICAL" ? "CRITICAL" : "ELEVATED",
+        titleAr: rec.titleAr,
+        titleEn: rec.titleEn,
+        messageAr: `${rec.rationaleAr} الإجراءات: ${rec.actionsAr.join("، ")}`.slice(0, 600),
+        messageEn: `${rec.rationaleEn} Actions: ${rec.actionsEn.join("; ")}`.slice(0, 600),
+      });
+      push("success", ar ? "تم إرسال التوجيه للمنشآت" : "Directive sent to facilities");
+    } catch (e) {
+      handleError(e);
+    }
+  }
+
   return (
     <Card>
       <CardHeader>
@@ -418,7 +457,7 @@ function ActionsTab({ ar }: { ar: boolean }) {
         {recs !== null && list.length === 0 && <p className="text-sm text-on-surface-variant">{ar ? "لا توجد توصيات في هذا القسم." : "Nothing in this section."}</p>}
         <div className="grid gap-3 lg:grid-cols-2">
           {list.map((r) => (
-            <RecommendationCard key={r.id} rec={r} ar={ar} />
+            <RecommendationCard key={r.id} rec={r} ar={ar} onFollowUp={(st) => followUp(r, st)} onBroadcast={() => broadcast(r)} />
           ))}
         </div>
       </CardContent>

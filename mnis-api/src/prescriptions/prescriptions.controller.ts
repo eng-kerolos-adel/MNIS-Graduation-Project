@@ -4,6 +4,7 @@ import { Role } from '@prisma/client';
 import { Audit, AuthUser, CurrentUser, Roles } from '../common/decorators';
 import { PrescriptionsService } from './prescriptions.service';
 import { ChangePharmacyDto, CreateRxDto, RejectDto, RxQueryDto } from './dto/prescriptions.dto';
+import { DispenseDto } from '../pharmacy/dto/pharmacy.dto';
 
 @ApiTags('prescriptions')
 @ApiBearerAuth()
@@ -32,11 +33,19 @@ export class PrescriptionsController {
   ) {
     return this.svc.verify(id, u);
   }
-  @Post(':id/dispense') @Roles(Role.PHARMACIST) dispense(
+  /** Stock lines of the caller's pharmacy that match each item (to choose from when dispensing). */
+  @Get(':id/stock-options') @Roles(Role.PHARMACIST) stockOptions(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() u: AuthUser,
   ) {
-    return this.svc.dispense(id, u);
+    return this.svc.stockOptions(id, u);
+  }
+  @Post(':id/dispense') @Roles(Role.PHARMACIST) dispense(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: DispenseDto,
+    @CurrentUser() u: AuthUser,
+  ) {
+    return this.svc.dispense(id, dto, u);
   }
   /** Citizen picks a different pharmacy for their prescription (before it is dispensed). */
   @Patch(':id/pharmacy') @Roles(Role.PATIENT) changePharmacy(

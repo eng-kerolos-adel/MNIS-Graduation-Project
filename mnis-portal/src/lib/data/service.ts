@@ -197,7 +197,9 @@ export const api = {
     return mapRx(await post<Raw>(`/prescriptions/${created.id}/sign`));
   },
   verifyRx: async (id: string) => mapRx(await post<Raw>(`/prescriptions/${id}/verify`)),
-  dispenseRx: async (id: string) => mapRx(await post<Raw>(`/prescriptions/${id}/dispense`)),
+  getStockOptions: (id: string) => request<StockOptionsItem[]>(`/prescriptions/${id}/stock-options`),
+  dispenseRx: async (id: string, allocations: { itemId: string; inventoryId: string }[]) =>
+    mapRx(await post<Raw>(`/prescriptions/${id}/dispense`, { allocations })),
   rejectRx: async (id: string, reason: string) => mapRx(await post<Raw>(`/prescriptions/${id}/reject`, { reason })),
 
   /* ---------------- lab ---------------- */
@@ -228,6 +230,7 @@ export const api = {
 
   /* ---------------- hospital ---------------- */
   getBeds: async () => (await request<Raw[]>("/hospital/beds")).map(mapBed),
+  createBed: async (body: { wardEn: string; wardAr: string; bedNumber: string }) => mapBed(await post<Raw>("/hospital/beds", body)),
   setBedStatus: async (id: string, status: Bed["status"]) => mapBed(await patch<Raw>(`/hospital/beds/${id}/status`, { status: upper(status) })),
   getErCases: async () => (await request<Raw[]>("/hospital/er")).map(mapEr),
   admitEr: async (id: string, bedId: string) => mapEr(await post<Raw>(`/hospital/er/${id}/admit`, { bedId })),
@@ -412,7 +415,8 @@ export const api = {
   createDrug: (body: any) => post<Raw>("/pharmacy/inventory", body),
   updateDrug: (id: string, body: any) => patch<Raw>(`/pharmacy/inventory/${id}`, body),
   getChronicAllowances: (patientId: string) => request<Raw[]>(`/pharmacy/allowances/patient/${patientId}`),
-  dispenseAllowance: (allowanceId: string, quantity: number) => post<Raw>("/pharmacy/allowances/dispense", { allowanceId, quantity }),
+  dispenseAllowance: (allowanceId: string, quantity: number, inventoryId: string) =>
+    post<Raw>("/pharmacy/allowances/dispense", { allowanceId, quantity, inventoryId }),
 
   /* ---------------- NEW: Referrals ---------------- */
   getReferrals: () => request<Raw[]>("/referrals"),
@@ -480,13 +484,14 @@ export const api = {
   getAnalyticsDrugIntel: () => request<Raw>("/analytics/drug-intelligence"),
   getAnalyticsFacility: () => request<Raw>("/analytics/facility-capacity"),
   getQuadMinistries: () => request<Raw>("/analytics/quad-ministries"),
-  getStrategicForecast: () => request<Raw>("/analytics/strategic-forecast"),
-  askStrategicAssistant: (body: { prompt: string; locale?: "ar" | "en"; focusGovernorate?: string }) =>
-    post<Raw>("/analytics/strategic-assistant", body),
   dispatchStrategicDirective: (body: { governorate: string; severity: "ELEVATED" | "CRITICAL"; titleAr: string; titleEn: string; messageAr: string; messageEn: string }) =>
     post<Raw>("/analytics/strategic-directive", body),
 
   /* ---------------- Ministry AI service (Phase 3) ---------------- */
+  getUnassignedRecords: () => request<UnassignedSummary>("/admin/unassigned-records"),
+  assignRecords: (facilityId: string, kind: string) => post<{ kind: string; assigned: number }>("/admin/unassigned-records/assign", { facilityId, kind }),
+  setRecommendationFollowUp: (id: string, status: "OPEN" | "IN_PROGRESS" | "DONE" | "REJECTED", note?: string) =>
+    patch<unknown>(`/ai/recommendations/${encodeURIComponent(id)}/follow-up`, { status, note }),
   getAiStatus: () => request<AiStatus>("/ai/status"),
   getAiOverview: () => request<AiOverview>("/ai/overview"),
   getAiAlerts: () => request<AiAlertsResponse>("/ai/alerts"),
@@ -588,7 +593,7 @@ export const api = {
 /* ---------------- Ministry AI types ---------------- */
 export type AiLevel = "CRITICAL" | "HIGH" | "WATCH";
 export interface AiPeriod { from: string; to: string }
-export interface AiDataNotice { mode: string; synthetic: boolean; liveSignalsIncluded: number; noticeAr: string; noticeEn: string; dataUntil: string }
+export interface AiDataNotice { mode: string; synthetic: boolean; liveSignalsIncluded: number; liveCapacityGovernorates?: number; liveSupplyClasses?: number; noticeAr: string; noticeEn: string; dataUntil: string }
 export interface AiNamed { code: string; ar: string; en: string }
 export interface AiAlert {
   id: string;
@@ -612,16 +617,19 @@ export interface AiCapacityRow {
   beds: number;
   icuBeds: number;
   bedOccupancyPct: number;
-  icuOccupancyPct: number;
-  trend14dPctPoints: number;
-  projected14dPct: number;
+  icuOccupancyPct: number | null;
+  trend14dPctPoints: number | null;
+  projected14dPct: number | null;
   freeBeds: number;
   level: AiLevel | null;
+  /** live = real MNIS hospitals, synthetic = modelled. */
+  source: "live" | "synthetic";
 }
 export interface AiSupplyRow {
   key: string; ar: string; en: string;
   stockUnits: number; dailyUseRecent: number; dailyUseForecast: number;
-  demandChangePct: number; daysOfCover: number; level: AiLevel | null;
+  demandChangePct: number | null; daysOfCover: number | null; level: AiLevel | null;
+  source: "live" | "synthetic";
 }
 export interface AiRecommendation {
   id: string;
@@ -634,6 +642,7 @@ export interface AiRecommendation {
   actionsAr: string[]; actionsEn: string[];
   ownerAr: string; ownerEn: string;
   timeframeAr: string; timeframeEn: string;
+  followUp?: { status: "OPEN" | "IN_PROGRESS" | "DONE" | "REJECTED"; note?: string | null; updatedAt?: string };
 }
 export interface AiKpis {
   signalsLast7d: number;
@@ -708,4 +717,30 @@ export interface AiWeeklyReport {
   modelAccuracy: AiModelAccuracy;
   dataNotice: AiDataNotice;
   methodology: string[];
+}
+
+/* ---------------- Pharmacy dispensing ---------------- */
+export interface StockOption {
+  id: string;
+  nameEn: string;
+  nameAr: string;
+  quantity: number;
+  unitCost: number | null;
+  batchNo: string | null;
+  expiryDate: string | null;
+  score: number;
+  enough: boolean;
+}
+export interface StockOptionsItem {
+  itemId: string;
+  nameEn: string;
+  nameAr: string;
+  quantity: number;
+  options: StockOption[];
+}
+
+/* ---------------- Admin: unassigned records ---------------- */
+export interface UnassignedSummary {
+  records: { kind: string; count: number; labelEn: string; labelAr: string; facilityTypes: FacilityType[] }[];
+  staffWithoutFacility: number;
 }

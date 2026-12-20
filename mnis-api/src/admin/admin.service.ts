@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { AddressChangeStatus, FacilityType, NotifType, Role, Prisma } from '@prisma/client';
 import { FacilitiesService, facilityTypeForStaff } from '../facilities/facilities.service';
 import * as argon2 from 'argon2';
@@ -18,7 +23,7 @@ import {
   CreateFacilityBundleDto,
   AuditLogQueryDto,
 } from './dto/admin.dto';
-import { SELECT } from './admin.helpers';
+import { BUNDLE_ROLES, SELECT } from './admin.helpers';
 
 @Injectable()
 export class AdminService {
@@ -41,36 +46,23 @@ export class AdminService {
     facilityEn?: string;
     facilityAr?: string;
   }) {
+    // Only the governorate may be recognised from the address or facility name; coordinates,
+    // city and address are stored only when actually entered (never approximated).
     const inferred = inferLocationFromFacilityText(input.facilityEn, input.facilityAr);
-    const normGov =
+    const governorate =
       normalizeGovernorate(input.governorate) ??
       normalizeGovernorate(input.addressAr) ??
       normalizeGovernorate(input.addressEn) ??
-      inferred.governorate;
-    const meta = getGovernorateMeta(normGov);
-    const lat =
-      typeof input.latitude === 'number' ? input.latitude : (meta?.lat ?? inferred.latitude);
-    const lng =
-      typeof input.longitude === 'number' ? input.longitude : (meta?.lng ?? inferred.longitude);
-    const addrAr =
-      input.addressAr?.trim() ||
-      (meta
-        ? `${input.facilityAr?.trim() || ''}${input.facilityAr ? ' — ' : ''}${input.district ? `${input.district}، ` : ''}${meta.ar}`
-        : inferred.addressAr);
-    const addrEn =
-      input.addressEn?.trim() ||
-      input.addressAr?.trim() ||
-      (meta
-        ? `${input.facilityEn?.trim() || ''}${input.facilityEn ? ', ' : ''}${input.district ? `${input.district}, ` : ''}${meta.en}`
-        : inferred.addressEn);
+      inferred.governorate ??
+      null;
     return {
-      governorate: normGov,
-      city: input.city?.trim() || meta?.en || null,
+      governorate,
+      city: input.city?.trim() || null,
       district: input.district?.trim() || null,
-      addressAr: addrAr || null,
-      addressEn: addrEn || null,
-      latitude: lat,
-      longitude: lng,
+      addressAr: input.addressAr?.trim() || null,
+      addressEn: input.addressEn?.trim() || null,
+      latitude: typeof input.latitude === 'number' ? input.latitude : null,
+      longitude: typeof input.longitude === 'number' ? input.longitude : null,
     };
   }
 
@@ -345,8 +337,8 @@ export class AdminService {
     >();
 
     for (const u of staff) {
-      const en = u.facilityEn?.trim() || 'National Health Command';
-      const ar = u.facilityAr?.trim() || 'المركز القومي للمنظومة الصحية';
+      const en = u.facilityEn?.trim() || 'Not linked to a facility';
+      const ar = u.facilityAr?.trim() || 'غير مرتبط بمنشأة';
       const key = en.toLowerCase();
       const existing = groups.get(key);
       if (existing) {
@@ -533,398 +525,159 @@ export class AdminService {
     return updated;
   }
 
-  private async ensureUniqueEmail(
-    candidateEmail: string,
-    rolePrefix: string,
-    excludeEmail?: string,
-  ): Promise<string> {
-    let email = candidateEmail.trim().toLowerCase();
-    const [rawLocal, rawDomain] = email.split('@');
-    const local = rawLocal || 'staff';
-    const domain = rawDomain || 'mnis.eg';
-
-    if (excludeEmail && email === excludeEmail.toLowerCase()) {
-      email = `${rolePrefix}.${local}@${domain}`;
-    }
-
-    for (let attempt = 0; attempt < 8; attempt++) {
-      if (!excludeEmail || email !== excludeEmail.toLowerCase()) {
-        const exists = await this.prisma.user.findUnique({
-          where: { email },
-          select: { id: true },
-        });
-        if (!exists) return email;
-      }
-      const suffix = Math.floor(100 + Math.random() * 900);
-      const baseLocal = attempt === 0 && excludeEmail ? `${rolePrefix}.${local}` : local;
-      email = `${baseLocal}.${suffix}@${domain}`;
-    }
-    return `${rolePrefix}.${local}.${Date.now()}@${domain}`;
-  }
-
+  /**
+   * Opens a new facility and its first accounts in one step. Creates exactly what the admin
+   * entered, nothing invented:
+   *  - the facility itself (type from the form; refused if one with that name already exists);
+   *  - the primary account (doctor / lab intake / chief pharmacist / hospital officer);
+   *  - optionally a secondary account (clinic assistant / lab specialist / dispensing pharmacist /
+   *    hospital doctor) when its email and names are given.
+   * Emails already in use are refused (never silently altered); licence numbers and specialities
+   * come from the form or stay empty; every account must change its temporary password at first
+   * sign-in. Beds, schedules and stock are added later by the facility itself.
+   */
   async createFacilityBundle(dto: CreateFacilityBundleDto) {
-    const primaryEmail = await this.ensureUniqueEmail(dto.primaryEmail, 'primary');
-    const rolePrefix =
-      dto.facilityType === 'CLINIC'
-        ? 'assistant'
-        : dto.facilityType === 'LAB'
-          ? 'specialist'
-          : dto.facilityType === 'PHARMACY'
-            ? 'dispensing'
-            : 'doctor';
-    const rawSecondary = dto.secondaryEmail?.trim().toLowerCase() || '';
-    const [pLocal, pDomain] = primaryEmail.split('@');
-    const secondaryCandidate =
-      rawSecondary && rawSecondary !== primaryEmail
-        ? rawSecondary
-        : `${rolePrefix}.${pLocal || 'staff'}@${pDomain || 'mnis.eg'}`;
-    const secondaryEmail = await this.ensureUniqueEmail(
-      secondaryCandidate,
-      rolePrefix,
-      primaryEmail,
-    );
-    const directorEmail =
-      dto.facilityType === 'LAB'
-        ? await this.ensureUniqueEmail(
-            `${dto.labSubType === 'RADIOLOGY' ? 'rad.director' : 'director'}.${pLocal || 'lab'}@${pDomain || 'mnis.eg'}`,
-            'director',
-            secondaryEmail,
-          )
-        : null;
-
-    const temp1 = generateTempPassword();
-    const hash1 = await argon2.hash(temp1);
-    const temp2 = generateTempPassword();
-    const hash2 = await argon2.hash(temp2);
-    const temp3 = directorEmail ? generateTempPassword() : null;
-    const hash3 = temp3 ? await argon2.hash(temp3) : null;
-
-    const facilityEn = dto.facilityEn.trim();
-    const facilityAr = dto.facilityAr.trim();
-    const loc = this.resolveLocationFields({ ...dto, facilityEn, facilityAr });
-
-    const accounts: Array<{
-      user: Record<string, unknown>;
-      temporaryPassword: string;
-      roleLabelEn: string;
-      roleLabelAr: string;
-    }> = [];
-
-    await this.prisma.$transaction(async (tx) => {
-      if (dto.facilityType === 'CLINIC') {
-        const doc = await tx.user.create({
-          data: {
-            email: primaryEmail,
-            passwordHash: hash1,
-            role: Role.DOCTOR,
-            fullNameEn: dto.primaryNameEn.trim(),
-            fullNameAr: dto.primaryNameAr.trim(),
-            licenseNo:
-              dto.licenseNo?.trim() || `EGY-DOC-${Math.floor(100000 + Math.random() * 900000)}`,
-            specialityEn: dto.specialityEn?.trim() || 'General & Internal Medicine',
-            specialityAr: dto.specialityAr?.trim() || 'الباطنة والطب العام',
-            facilityEn,
-            facilityAr,
-            ...loc,
-            mustChangePassword: false,
-          },
-          select: SELECT,
-        });
-        for (let d = 0; d <= 6; d++) {
-          await tx.doctorSchedule.create({
-            data: {
-              doctorId: doc.id,
-              dayOfWeek: d,
-              startTime: '09:00',
-              endTime: '17:00',
-              slotMinutes: 20,
-              isActive: true,
-            },
-          });
-        }
-        accounts.push({
-          user: doc,
-          temporaryPassword: temp1,
-          roleLabelEn: 'Clinic Physician (Doctor)',
-          roleLabelAr: 'طبيب العيادة',
-        });
-
-        if (secondaryEmail && hash2 && temp2) {
-          const ast = await tx.user.create({
-            data: {
-              email: secondaryEmail,
-              passwordHash: hash2,
-              role: Role.RECEPTIONIST,
-              fullNameEn: dto.secondaryNameEn?.trim() || `Assistant — ${dto.primaryNameEn.trim()}`,
-              fullNameAr: dto.secondaryNameAr?.trim() || `مساعد عيادة ${dto.primaryNameAr.trim()}`,
-              licenseNo: `AST:${primaryEmail}`,
-              specialityEn: 'CLINIC_ASSISTANT',
-              specialityAr: 'مساعد طبيب وإدارة عيادة',
-              facilityEn,
-              facilityAr,
-              ...loc,
-              mustChangePassword: false,
-            },
-            select: SELECT,
-          });
-          accounts.push({
-            user: ast,
-            temporaryPassword: temp2,
-            roleLabelEn: 'Doctor Clinic Assistant',
-            roleLabelAr: 'الموظف المساعد للطبيب',
-          });
-        }
-      } else if (dto.facilityType === 'LAB') {
-        const isRadiology = dto.labSubType === 'RADIOLOGY';
-        const baseLic =
-          dto.licenseNo?.trim() ||
-          `${isRadiology ? 'RAD-EG' : 'LAB-EG'}-${Math.floor(1000 + Math.random() * 9000)}`;
-
-        const labRec = await tx.user.create({
-          data: {
-            email: primaryEmail,
-            passwordHash: hash1,
-            role: Role.LAB_TECH,
-            fullNameEn: dto.primaryNameEn.trim(),
-            fullNameAr: dto.primaryNameAr.trim(),
-            licenseNo: baseLic,
-            specialityEn: isRadiology ? 'RADIOLOGY_RECEPTION' : 'LAB_RECEPTION',
-            specialityAr: isRadiology ? 'استقبال وحجز مركز الأشعة' : 'استقبال وسحب عينات المعمل',
-            facilityEn,
-            facilityAr,
-            ...loc,
-            mustChangePassword: false,
-          },
-          select: SELECT,
-        });
-        accounts.push({
-          user: labRec,
-          temporaryPassword: temp1,
-          roleLabelEn: isRadiology ? 'Radiology Receptionist' : 'Lab Receptionist & Intake Officer',
-          roleLabelAr: isRadiology ? 'موظف استقبال مركز الأشعة' : 'موظف استقبال معمل التحاليل',
-        });
-
-        if (secondaryEmail && hash2 && temp2) {
-          const specEnInput = dto.specialityEn?.trim();
-          const radSpecEn =
-            specEnInput && specEnInput.toUpperCase().startsWith('RADIOLOGY')
-              ? specEnInput
-              : 'RADIOLOGY_SPECIALIST';
-          const labSpec = await tx.user.create({
-            data: {
-              email: secondaryEmail,
-              passwordHash: hash2,
-              role: Role.LAB_TECH,
-              fullNameEn:
-                dto.secondaryNameEn?.trim() ||
-                `${facilityEn} ${isRadiology ? 'Radiology Specialist' : 'Specialist'}`,
-              fullNameAr:
-                dto.secondaryNameAr?.trim() ||
-                `${isRadiology ? 'أخصائي أشعة' : 'أخصائي تحاليل'} — ${facilityAr}`,
-              licenseNo: `${baseLic}-SPEC`,
-              specialityEn: isRadiology ? radSpecEn : specEnInput || 'Diagnostic Lab Specialist',
-              specialityAr:
-                dto.specialityAr?.trim() ||
-                (isRadiology ? 'أخصائي أشعة تشخيصية معتمد' : 'أخصائي تحاليل طبية معتمد'),
-              facilityEn,
-              facilityAr,
-              ...loc,
-              mustChangePassword: false,
-            },
-            select: SELECT,
-          });
-          accounts.push({
-            user: labSpec,
-            temporaryPassword: temp2,
-            roleLabelEn: isRadiology
-              ? 'Diagnostic Radiology Specialist'
-              : 'Diagnostic Lab Specialist',
-            roleLabelAr: isRadiology ? 'أخصائي الأشعة التشخيصية' : 'أخصائي التحاليل الطبية',
-          });
-        }
-
-        if (directorEmail && hash3 && temp3) {
-          const labDirector = await tx.user.create({
-            data: {
-              email: directorEmail,
-              passwordHash: hash3,
-              role: Role.LAB_TECH,
-              fullNameEn: `${facilityEn} ${isRadiology ? 'Radiology Director' : 'Director & Verifier'}`,
-              fullNameAr: `${isRadiology ? 'مدير مركز الأشعة' : 'مدير ومعتمد النتائج'} — ${facilityAr}`,
-              licenseNo: `${baseLic}-DIR`,
-              specialityEn: isRadiology ? 'RADIOLOGY_DIRECTOR' : 'Lab Director & Senior Verifier',
-              specialityAr: isRadiology
-                ? 'مدير مركز الأشعة والتقارير'
-                : 'مدير المعمل ومعتمد النتائج النهائية',
-              facilityEn,
-              facilityAr,
-              ...loc,
-              mustChangePassword: false,
-            },
-            select: SELECT,
-          });
-          accounts.push({
-            user: labDirector,
-            temporaryPassword: temp3,
-            roleLabelEn: isRadiology
-              ? 'Radiology Center Director'
-              : 'Lab Director & Senior Verifier (Dual Sign-Off)',
-            roleLabelAr: isRadiology
-              ? 'مدير مركز الأشعة والتقارير'
-              : 'مدير المعمل ومعتمد النتائج النهائية (التوقيع المزدوج)',
-          });
-        }
-      } else if (dto.facilityType === 'PHARMACY') {
-        const baseLic =
-          dto.licenseNo?.trim() || `PHARM-EG-${Math.floor(1000 + Math.random() * 9000)}`;
-        const chiefPharm = await tx.user.create({
-          data: {
-            email: primaryEmail,
-            passwordHash: hash1,
-            role: Role.PHARMACIST,
-            fullNameEn: dto.primaryNameEn.trim(),
-            fullNameAr: dto.primaryNameAr.trim(),
-            licenseNo: baseLic,
-            specialityEn: dto.specialityEn?.trim() || 'Chief & Clinical Pharmacist',
-            specialityAr: dto.specialityAr?.trim() || 'مدير الصيدلية والصيدلي المسؤول',
-            facilityEn,
-            facilityAr,
-            ...loc,
-            mustChangePassword: false,
-          },
-          select: SELECT,
-        });
-        accounts.push({
-          user: chiefPharm,
-          temporaryPassword: temp1,
-          roleLabelEn: 'Chief Pharmacist',
-          roleLabelAr: 'مدير الصيدلية / الصيدلي المسؤول',
-        });
-
-        if (secondaryEmail && hash2 && temp2) {
-          const dispPharm = await tx.user.create({
-            data: {
-              email: secondaryEmail,
-              passwordHash: hash2,
-              role: Role.PHARMACIST,
-              fullNameEn: dto.secondaryNameEn?.trim() || `Dispensing Pharmacist — ${facilityEn}`,
-              fullNameAr: dto.secondaryNameAr?.trim() || `صيدلي الصرف — ${facilityAr}`,
-              licenseNo: `${baseLic}-DISP`,
-              specialityEn: 'Dispensing Pharmacist',
-              specialityAr: 'صيدلي صرف الروشتات وحصص المزمن',
-              facilityEn,
-              facilityAr,
-              ...loc,
-              mustChangePassword: false,
-            },
-            select: SELECT,
-          });
-          accounts.push({
-            user: dispPharm,
-            temporaryPassword: temp2,
-            roleLabelEn: 'Dispensing Pharmacist',
-            roleLabelAr: 'صيدلي الصرف',
-          });
-        }
-      } else {
-        const baseLic =
-          dto.licenseNo?.trim() || `HOSP-EG-${Math.floor(1000 + Math.random() * 9000)}`;
-        const hospOfficer = await tx.user.create({
-          data: {
-            email: primaryEmail,
-            passwordHash: hash1,
-            role: Role.HOSPITAL_STAFF,
-            fullNameEn: dto.primaryNameEn.trim(),
-            fullNameAr: dto.primaryNameAr.trim(),
-            licenseNo: baseLic,
-            specialityEn: 'Emergency & Inpatient Operations',
-            specialityAr: 'عمليات الطوارئ والتنويم بالمستشفى',
-            facilityEn,
-            facilityAr,
-            ...loc,
-            mustChangePassword: false,
-          },
-          select: SELECT,
-        });
-        accounts.push({
-          user: hospOfficer,
-          temporaryPassword: temp1,
-          roleLabelEn: 'Hospital & ER Officer',
-          roleLabelAr: 'مسؤول الطوارئ وعمليات المستشفى',
-        });
-
-        if (secondaryEmail && hash2 && temp2) {
-          const hospDoc = await tx.user.create({
-            data: {
-              email: secondaryEmail,
-              passwordHash: hash2,
-              role: Role.DOCTOR,
-              fullNameEn: dto.secondaryNameEn?.trim() || `Specialist — ${facilityEn}`,
-              fullNameAr: dto.secondaryNameAr?.trim() || `طبيب — ${facilityAr}`,
-              licenseNo: `EGY-DOC-${Math.floor(100000 + Math.random() * 900000)}`,
-              specialityEn: dto.specialityEn?.trim() || 'Emergency & Critical Care',
-              specialityAr: dto.specialityAr?.trim() || 'طب الطوارئ والرعاية الحرجة',
-              facilityEn,
-              facilityAr,
-              ...loc,
-              mustChangePassword: false,
-            },
-            select: SELECT,
-          });
-          for (let d = 0; d <= 6; d++) {
-            await tx.doctorSchedule.create({
-              data: {
-                doctorId: hospDoc.id,
-                dayOfWeek: d,
-                startTime: '09:00',
-                endTime: '17:00',
-                slotMinutes: 20,
-                isActive: true,
-              },
-            });
-          }
-          accounts.push({
-            user: hospDoc,
-            temporaryPassword: temp2,
-            roleLabelEn: 'Hospital Specialist Physician',
-            roleLabelAr: 'طبيب أخصائي بالمستشفى',
-          });
-        }
-
-        const codeSuffix = Math.floor(1000 + Math.random() * 9000);
-        await tx.bed.createMany({
-          data: [
-            {
-              wardEn: `${facilityEn} — ICU & Acute Care`,
-              wardAr: `${facilityAr} — الرعاية المركزة والحرجة`,
-              bedNumber: `H-${codeSuffix}-1`,
-              status: 'AVAILABLE',
-            },
-            {
-              wardEn: `${facilityEn} — General Inpatient`,
-              wardAr: `${facilityAr} — التنويم الداخلي العام`,
-              bedNumber: `H-${codeSuffix}-2`,
-              status: 'AVAILABLE',
-            },
-          ],
-        });
-      }
-    });
-
-    const facilityId = await this.facilities.linkStaffByName(
-      facilityEn,
-      facilityAr,
+    const facilityType =
       dto.facilityType === 'LAB'
         ? dto.labSubType === 'RADIOLOGY'
           ? FacilityType.RADIOLOGY
           : FacilityType.LAB
-        : FacilityType[dto.facilityType],
-      loc,
-    );
+        : FacilityType[dto.facilityType];
+    const facilityEn = dto.facilityEn.trim();
+    const facilityAr = dto.facilityAr.trim();
+    const loc = this.resolveLocationFields({ ...dto, facilityEn, facilityAr });
 
+    const primaryEmail = dto.primaryEmail.trim().toLowerCase();
+    const secondaryEmail = dto.secondaryEmail?.trim().toLowerCase() || null;
+    if (secondaryEmail === primaryEmail) throw new BadRequestException('EMAILS_MUST_DIFFER');
+    if (secondaryEmail && (!dto.secondaryNameEn?.trim() || !dto.secondaryNameAr?.trim())) {
+      throw new BadRequestException('SECONDARY_NAME_REQUIRED');
+    }
+    const needsSpeciality =
+      dto.facilityType === 'CLINIC' || (dto.facilityType === 'HOSPITAL' && !!secondaryEmail);
+    if (needsSpeciality && (!dto.specialityEn?.trim() || !dto.specialityAr?.trim())) {
+      throw new BadRequestException('SPECIALITY_REQUIRED');
+    }
+    const taken = await this.prisma.user.findMany({
+      where: { email: { in: [primaryEmail, ...(secondaryEmail ? [secondaryEmail] : [])] } },
+      select: { email: true },
+    });
+    if (taken.length)
+      throw new ConflictException({ message: 'EMAIL_TAKEN', emails: taken.map((t) => t.email) });
+
+    const roles = BUNDLE_ROLES[dto.facilityType];
+    const radiology = facilityType === FacilityType.RADIOLOGY;
+    const primary = {
+      email: primaryEmail,
+      nameEn: dto.primaryNameEn.trim(),
+      nameAr: dto.primaryNameAr.trim(),
+      temp: generateTempPassword(),
+      ...roles.primary(radiology),
+    };
+    const secondary = secondaryEmail
+      ? {
+          email: secondaryEmail,
+          nameEn: dto.secondaryNameEn!.trim(),
+          nameAr: dto.secondaryNameAr!.trim(),
+          temp: generateTempPassword(),
+          ...roles.secondary(radiology),
+        }
+      : null;
+    const [primaryHash, secondaryHash] = await Promise.all([
+      argon2.hash(primary.temp),
+      secondary ? argon2.hash(secondary.temp) : Promise.resolve(null),
+    ]);
+    const speciality = (isDoctor: boolean) =>
+      isDoctor
+        ? {
+            specialityEn: dto.specialityEn?.trim() || null,
+            specialityAr: dto.specialityAr?.trim() || null,
+          }
+        : {};
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const exists = await tx.facility.findFirst({
+        where: { type: facilityType, nameEn: { equals: facilityEn, mode: 'insensitive' } },
+        select: { id: true },
+      });
+      if (exists) throw new ConflictException('FACILITY_EXISTS');
+      const facility = await tx.facility.create({
+        data: {
+          type: facilityType,
+          nameEn: facilityEn,
+          nameAr: facilityAr,
+          governorate: loc.governorate ?? null,
+          city: loc.city ?? null,
+          district: loc.district ?? null,
+          addressEn: loc.addressEn ?? null,
+          addressAr: loc.addressAr ?? null,
+          latitude: loc.latitude ?? null,
+          longitude: loc.longitude ?? null,
+        },
+        select: { id: true },
+      });
+      const common = {
+        facilityId: facility.id,
+        facilityEn,
+        facilityAr,
+        ...loc,
+        mustChangePassword: true,
+      };
+      const primaryUser = await tx.user.create({
+        data: {
+          email: primary.email,
+          passwordHash: primaryHash,
+          role: primary.role,
+          fullNameEn: primary.nameEn,
+          fullNameAr: primary.nameAr,
+          licenseNo: dto.licenseNo?.trim() || null,
+          ...speciality(primary.role === Role.DOCTOR),
+          ...common,
+        },
+        select: SELECT,
+      });
+      const secondaryUser = secondary
+        ? await tx.user.create({
+            data: {
+              email: secondary.email,
+              passwordHash: secondaryHash!,
+              role: secondary.role,
+              fullNameEn: secondary.nameEn,
+              fullNameAr: secondary.nameAr,
+              ...speciality(secondary.role === Role.DOCTOR),
+              // A clinic assistant runs the clinic of the doctor created with it.
+              ...(dto.facilityType === 'CLINIC' && { assistsDoctorId: primaryUser.id }),
+              ...common,
+            },
+            select: SELECT,
+          })
+        : null;
+      return { facilityId: facility.id, primaryUser, secondaryUser };
+    });
+
+    this.authCache.clear();
+    const accounts = [
+      {
+        user: result.primaryUser,
+        temporaryPassword: primary.temp,
+        roleLabelEn: primary.labelEn,
+        roleLabelAr: primary.labelAr,
+      },
+      ...(result.secondaryUser && secondary
+        ? [
+            {
+              user: result.secondaryUser,
+              temporaryPassword: secondary.temp,
+              roleLabelEn: secondary.labelEn,
+              roleLabelAr: secondary.labelAr,
+            },
+          ]
+        : []),
+    ];
+    // Temporary passwords are shown exactly once and never stored in clear.
     return {
       facilityType: dto.facilityType,
-      facilityId,
+      facilityId: result.facilityId,
       facilityEn,
       facilityAr,
       accounts,

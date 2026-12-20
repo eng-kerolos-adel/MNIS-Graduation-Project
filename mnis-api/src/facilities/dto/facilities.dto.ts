@@ -60,3 +60,8 @@ export class UpdateDepartmentDto {
   @IsOptional() @IsString() @Length(2, 120) nameAr?: string;
   @IsOptional() @IsBoolean() isActive?: boolean;
 }
+
+export class AssignRecordsDto {
+  @IsString() @Length(36, 36) facilityId: string;
+  @IsString() @MaxLength(40) kind: string;
+}

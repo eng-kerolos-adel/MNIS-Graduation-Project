@@ -1,83 +1,54 @@
-import { Controller, Get, Injectable } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { Role } from '@prisma/client';
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { Audit, Roles } from '../common/decorators';
+import { AuthUser } from '../common/decorators';
+import { isNational, myFacilityId } from '../facilities/facility-scope';
 
+/** Monthly performance of the caller's lab: volume, turnaround, abnormal rate, top panels. */
 @Injectable()
 export class LabAnalyticsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) {}
 
-  async getAnalytics() {
+  async monthly(u: AuthUser) {
     const now = new Date();
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const mine: Prisma.LabSampleWhereInput = isNational(u)
+      ? {}
+      : { labFacilityId: myFacilityId(u) };
+    const inMonth: Prisma.LabSampleWhereInput = { ...mine, collectedAt: { gte: monthStart } };
 
-    const totalSamplesThisMonth = await this.prisma.labSample.count({
-      where: { collectedAt: { gte: startOfMonth } },
-    });
+    const [total, verified, results, abnormal, byStatus, panels] = await Promise.all([
+      this.prisma.labSample.count({ where: inMonth }),
+      this.prisma.labSample.findMany({
+        where: { ...inMonth, status: 'VERIFIED', verifiedAt: { not: null } },
+        select: { collectedAt: true, verifiedAt: true },
+      }),
+      this.prisma.labResult.count({ where: { sample: inMonth } }),
+      this.prisma.labResult.count({
+        where: { sample: inMonth, flag: { in: ['LOW', 'HIGH', 'CRITICAL'] } },
+      }),
+      this.prisma.labSample.groupBy({ by: ['status'], where: inMonth, _count: { _all: true } }),
+      this.prisma.labSample.groupBy({
+        by: ['panelEn'],
+        where: inMonth,
+        _count: { _all: true },
+        orderBy: { _count: { panelEn: 'desc' } },
+        take: 5,
+      }),
+    ]);
 
-    // Turnaround time logic
-    const verifiedSamples = await this.prisma.labSample.findMany({
-      where: { status: 'VERIFIED', collectedAt: { gte: startOfMonth } },
-      select: { collectedAt: true, verifiedAt: true },
-    });
-
-    let sumTatMs = 0;
-    for (const s of verifiedSamples) {
-      if (s.verifiedAt) {
-        sumTatMs += s.verifiedAt.getTime() - s.collectedAt.getTime();
-      }
-    }
-    const avgTurnaroundHours =
-      verifiedSamples.length > 0 ? sumTatMs / verifiedSamples.length / 3600000 : 0;
-
-    // Abnormal rate
-    const resultsThisMonth = await this.prisma.labResult.count({
-      where: { sample: { collectedAt: { gte: startOfMonth } } },
-    });
-    const abnormalResults = await this.prisma.labResult.count({
-      where: {
-        sample: { collectedAt: { gte: startOfMonth } },
-        flag: { in: ['LOW', 'HIGH', 'CRITICAL'] },
-      },
-    });
-
-    const abnormalRate = resultsThisMonth > 0 ? (abnormalResults / resultsThisMonth) * 100 : 0;
-
-    const statusGroup = await this.prisma.labSample.groupBy({
-      by: ['status'],
-      _count: { id: true },
-      where: { collectedAt: { gte: startOfMonth } },
-    });
-
-    const topPanels = await this.prisma.labSample.groupBy({
-      by: ['panelEn'],
-      _count: { id: true },
-      where: { collectedAt: { gte: startOfMonth } },
-      orderBy: { _count: { id: 'desc' } },
-      take: 5,
-    });
-
+    const tatMs = verified.reduce(
+      (s, v) => s + (v.verifiedAt!.getTime() - v.collectedAt.getTime()),
+      0,
+    );
     return {
-      totalSamplesThisMonth,
-      avgTurnaroundHours,
-      abnormalRate,
-      samplesByStatus: statusGroup.map((g) => ({ status: g.status, count: g._count.id })),
-      topPanels: topPanels.map((p) => ({ panelEn: p.panelEn, count: p._count.id })),
+      totalSamplesThisMonth: total,
+      avgTurnaroundHours: verified.length
+        ? Number((tatMs / verified.length / 3_600_000).toFixed(1))
+        : 0,
+      abnormalRate: results ? Number(((abnormal / results) * 100).toFixed(1)) : 0,
+      samplesByStatus: byStatus.map((g) => ({ status: g.status, count: g._count._all })),
+      topPanels: panels.map((p) => ({ panelEn: p.panelEn, count: p._count._all })),
     };
-  }
-}
-
-@ApiTags('lab-analytics')
-@ApiBearerAuth()
-@Audit('LAB_ANALYTICS')
-@Roles(Role.LAB_TECH)
-@Controller('lab/analytics')
-export class LabAnalyticsController {
-  constructor(private svc: LabAnalyticsService) {}
-
-  @Get()
-  getAnalytics() {
-    return this.svc.getAnalytics();
   }
 }

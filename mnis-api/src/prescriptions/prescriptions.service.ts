@@ -13,6 +13,10 @@ import { parseMedicationSchedule } from '../common/medication-schedule.util';
 import { NotificationsService } from '../notifications/notifications.service';
 import { FacilitiesService } from '../facilities/facilities.service';
 import { CreateRxDto } from './dto/prescriptions.dto';
+import { DispenseDto } from '../pharmacy/dto/pharmacy.dto';
+import { StockService } from '../pharmacy/stock.service';
+import { buildClaim } from '../pharmacy/claims.service';
+import { env } from '../config/env';
 import { include } from './prescriptions.helpers';
 
 @Injectable()
@@ -22,6 +26,7 @@ export class PrescriptionsService {
     private crypto: CryptoService,
     private notifs: NotificationsService,
     private facilities: FacilitiesService,
+    private stock: StockService,
   ) {}
 
   /** Only the pharmacy the prescription is assigned to may verify, reject or dispense it. */
@@ -344,64 +349,87 @@ export class PrescriptionsService {
     return verified;
   }
 
-  async dispense(id: string, u: AuthUser) {
-    const existing = await this.prisma.prescription.findUnique({
+  /** For each item of a prescription, the caller's pharmacy stock lines that match it (best first). */
+  async stockOptions(id: string, u: AuthUser) {
+    const pharmacy = await this.facilities.requireOwn(u, ['PHARMACY']);
+    await this.assertMyPharmacy(id, u);
+    const rx = await this.prisma.prescription.findUnique({
       where: { id },
       include: { items: true },
+    });
+    if (!rx) throw new NotFoundException('RX_NOT_FOUND');
+    return Promise.all(
+      rx.items.map(async (item) => ({
+        itemId: item.id,
+        nameEn: item.nameEn,
+        nameAr: item.nameAr,
+        quantity: item.quantity,
+        options: await this.stock.suggest(pharmacy.id, item.nameEn, item.nameAr, item.quantity),
+      })),
+    );
+  }
+
+  /**
+   * Dispenses a verified prescription from the pharmacist's own stock. In one transaction: the
+   * status moves VERIFIED → DISPENSED, every item's units leave the chosen stock line (which must
+   * belong to this pharmacy, be unexpired and have enough units), the unit prices are recorded on
+   * the items, and the insurance claim is filed from those prices.
+   */
+  async dispense(id: string, dto: DispenseDto, u: AuthUser) {
+    const pharmacy = await this.facilities.requireOwn(u, ['PHARMACY']);
+    const existing = await this.prisma.prescription.findUnique({
+      where: { id },
+      include: { items: true, patient: { select: { insuranceActive: true } } },
     });
     if (!existing) throw new NotFoundException('RX_NOT_FOUND');
     await this.assertMyPharmacy(id, u);
     this.assertValidSignature(existing);
-    const dispensed = await this.transition(id, 'VERIFIED', {
-      status: 'DISPENSED',
-      dispensedById: u.id,
-      dispensedAt: new Date(),
-    });
 
-    // Deduct dispensed quantities from Pharmacy DrugInventory if matching drug exists and calculate real item cost
-    let realTotalAmount = 0;
-    for (const item of dispensed.items) {
-      const drug = await this.prisma.drugInventory.findFirst({
-        where: {
-          OR: [
-            { nameEn: { contains: item.nameEn.split(' ')[0], mode: 'insensitive' } },
-            { nameAr: { contains: item.nameAr.split(' ')[0] } },
-          ],
-        },
-      });
-      const unitCost = drug?.unitCost ?? 45;
-      realTotalAmount += unitCost * item.quantity;
-      if (drug) {
-        await this.prisma.drugInventory.update({
-          where: { id: drug.id },
-          data: { quantity: Math.max(0, drug.quantity - item.quantity) },
-        });
-      }
+    const byItem = new Map(dto.allocations.map((a) => [a.itemId, a.inventoryId]));
+    if (byItem.size !== dto.allocations.length)
+      throw new BadRequestException('DUPLICATE_ITEM_ALLOCATION');
+    for (const item of existing.items) {
+      if (!byItem.has(item.id)) throw new BadRequestException('STOCK_LINE_REQUIRED_FOR_EVERY_ITEM');
     }
+    if (byItem.size !== existing.items.length)
+      throw new BadRequestException('UNKNOWN_PRESCRIPTION_ITEM');
 
-    // Auto-generate UHIA Insurance Claim if not already present
-    const existingClaim = await this.prisma.pharmacyClaim.findUnique({
-      where: { prescriptionId: id },
-    });
-    if (!existingClaim) {
-      const totalAmount = Number(realTotalAmount.toFixed(2));
-      const coveragePct = dispensed.patient.insuranceActive ? 80 : 0;
-      const insuranceAmount = Number(((totalAmount * coveragePct) / 100).toFixed(2));
-      const patientBalance = Number((totalAmount - insuranceAmount).toFixed(2));
-
-      await this.prisma.pharmacyClaim.create({
+    const coveragePct = existing.patient.insuranceActive ? env.INSURANCE_COVERAGE_PCT : 0;
+    await this.prisma.$transaction(async (tx) => {
+      const flipped = await tx.prescription.updateMany({
+        where: { id, status: 'VERIFIED' },
         data: {
-          prescriptionId: id,
-          patientId: dispensed.patientId,
+          status: 'DISPENSED',
           dispensedById: u.id,
-          totalAmount,
-          coveragePct,
-          insuranceAmount,
-          patientBalance,
-          status: ClaimStatus.PENDING,
+          dispensedAt: new Date(),
+          pharmacyId: pharmacy.id,
         },
       });
-    }
+      if (flipped.count === 0) throw new BadRequestException('INVALID_STATE_TRANSITION');
+      const priced: { quantity: number; unitPrice: number }[] = [];
+      for (const item of existing.items) {
+        const inventoryId = byItem.get(item.id)!;
+        const { unitPrice } = await this.stock.take(tx, pharmacy.id, inventoryId, item.quantity);
+        await tx.prescriptionItem.update({
+          where: { id: item.id },
+          data: { dispensedInventoryId: inventoryId, unitPrice },
+        });
+        priced.push({ quantity: item.quantity, unitPrice });
+      }
+      await tx.pharmacyClaim.upsert({
+        where: { prescriptionId: id },
+        create: {
+          prescriptionId: id,
+          patientId: existing.patientId,
+          dispensedById: u.id,
+          facilityId: pharmacy.id,
+          status: ClaimStatus.PENDING,
+          ...buildClaim(priced, coveragePct),
+        },
+        update: {},
+      });
+    });
+    const dispensed = await this.load(id);
 
     // Auto-create periodic MedicationReminder schedules for every dispensed medication item
     const dispensedAt = dispensed.dispensedAt ?? new Date();

@@ -160,6 +160,7 @@ export class MeService {
     if (openCount >= 10) throw new BadRequestException('TOO_MANY_OPEN_REQUESTS');
 
     let providerId: string | undefined;
+    let providerFacilityId: string | null = null;
     if (dto.type === 'CLINIC') {
       if (!dto.doctorId) throw new BadRequestException('Please select a clinic / physician');
       const doctor = await this.prisma.user.findFirst({
@@ -167,6 +168,7 @@ export class MeService {
       });
       if (!doctor) throw new NotFoundException('Doctor not found or inactive');
       providerId = doctor.id;
+      providerFacilityId = doctor.facilityId;
     } else {
       const targetLabId = dto.labId || dto.doctorId;
       if (!targetLabId) throw new BadRequestException('Please select a laboratory');
@@ -177,6 +179,7 @@ export class MeService {
       });
       if (!lab) throw new NotFoundException('Laboratory not found or inactive');
       providerId = lab.id;
+      providerFacilityId = lab.facilityId;
     }
 
     const created = await this.prisma.appointment.create({
@@ -188,6 +191,7 @@ export class MeService {
         reason: dto.reason,
         testPanel: dto.testPanel?.trim() || null,
         status: 'REQUESTED',
+        facilityId: providerFacilityId,
       },
     });
 
@@ -200,26 +204,21 @@ export class MeService {
       providerId
         ? this.prisma.user.findUnique({
             where: { id: providerId },
-            select: { id: true, role: true, facilityEn: true, specialityEn: true, licenseNo: true },
+            select: { id: true, role: true, facilityId: true, specialityEn: true, licenseNo: true },
           })
         : Promise.resolve(null),
     ]);
     if (providerUser) {
       const targetUserIds = new Set<string>([providerUser.id]);
-      if (dto.type === 'CLINIC' && providerUser.facilityEn) {
+      if (dto.type === 'CLINIC') {
         const assistants = await this.prisma.user.findMany({
-          where: {
-            role: Role.RECEPTIONIST,
-            specialityEn: 'CLINIC_ASSISTANT',
-            facilityEn: providerUser.facilityEn,
-            isActive: true,
-          },
+          where: { role: Role.RECEPTIONIST, assistsDoctorId: providerUser.id, isActive: true },
           select: { id: true },
         });
         assistants.forEach((a) => targetUserIds.add(a.id));
-      } else if (dto.type === 'LAB' && providerUser.facilityEn) {
+      } else if (dto.type === 'LAB' && providerUser.facilityId) {
         const labTeam = await this.prisma.user.findMany({
-          where: { role: Role.LAB_TECH, facilityEn: providerUser.facilityEn, isActive: true },
+          where: { role: Role.LAB_TECH, facilityId: providerUser.facilityId, isActive: true },
           select: { id: true },
         });
         labTeam.forEach((l) => targetUserIds.add(l.id));
@@ -535,6 +534,11 @@ export class MeService {
             id: true,
             titleEn: true,
             titleAr: true,
+            modality: true,
+            bodyPartEn: true,
+            bodyPartAr: true,
+            findingsEn: true,
+            findingsAr: true,
             mimeType: true,
             fileSizeBytes: true,
             notes: true,
@@ -604,6 +608,7 @@ export class MeService {
           ? await this.prisma.visit.count({
               where: {
                 status: 'WAITING',
+                facilityId: activeVisit.facilityId,
                 ...(activeVisit.doctorId ? { doctorId: activeVisit.doctorId } : {}),
                 ...(activeVisit.isEmergency
                   ? { isEmergency: true, arrivedAt: { lt: activeVisit.arrivedAt } }
@@ -628,12 +633,13 @@ export class MeService {
         arrivedAt: activeVisit.arrivedAt,
         calledAt: activeVisit.calledAt,
         aheadCount,
-        doctorNameEn: doc?.fullNameEn ?? 'Outpatient Clinic Physician',
-        doctorNameAr: doc?.fullNameAr ?? 'طبيب العيادة الخارجية المناوب',
-        specialityEn: doc?.specialityEn ?? 'General Medicine',
-        specialityAr: doc?.specialityAr ?? 'الطب العام والطوارئ',
-        facilityEn: doc?.facilityEn ?? 'Cairo University Teaching Hospital',
-        facilityAr: doc?.facilityAr ?? 'مستشفى قصر العيني التعليمي',
+        // Null until a doctor is assigned; never a placeholder name.
+        doctorNameEn: doc?.fullNameEn ?? null,
+        doctorNameAr: doc?.fullNameAr ?? null,
+        specialityEn: doc?.specialityEn ?? null,
+        specialityAr: doc?.specialityAr ?? null,
+        facilityEn: doc?.facilityEn ?? null,
+        facilityAr: doc?.facilityAr ?? null,
       };
     }
 
@@ -654,13 +660,13 @@ export class MeService {
           id: c.id,
           procedureEn: c.procedureEn,
           procedureAr: c.procedureAr,
-          theaterNo: c.theaterNo ?? 'OR-01',
+          theaterNo: c.theaterNo,
           status: c.status,
           scheduledStart: c.scheduledStart,
-          anaesthesiaEn: c.anaesthesiaEn ?? 'General Anaesthesia',
-          anaesthesiaAr: c.anaesthesiaAr ?? 'تخدير كلي',
-          surgeonNameEn: surgeon?.fullNameEn ?? 'Consultant Surgeon',
-          surgeonNameAr: surgeon?.fullNameAr ?? 'استشاري الجراحة العامة',
+          anaesthesiaEn: c.anaesthesiaEn,
+          anaesthesiaAr: c.anaesthesiaAr,
+          surgeonNameEn: surgeon?.fullNameEn ?? null,
+          surgeonNameAr: surgeon?.fullNameAr ?? null,
         };
       }),
       referrals: referrals.map((r) => ({
@@ -670,18 +676,18 @@ export class MeService {
         targetType: r.target,
         reason: r.reasonAr || r.reasonEn,
       })),
-      radiology: radiology.map((r) => ({
-        ...r,
-        modality: r.titleEn.toUpperCase().includes('CT')
-          ? 'CT'
-          : r.titleEn.toUpperCase().includes('MRI')
-            ? 'MRI'
-            : 'X-Ray',
-        bodyPart: r.titleAr || r.titleEn,
-        findings: r.notes ?? '',
-        findingsEn: r.notes ?? '',
-        findingsAr: r.notes ?? '',
-      })),
+      radiology: radiology.map((r) => {
+        const findingsEn = this.crypto.openField(r.findingsEn) ?? '';
+        const findingsAr = this.crypto.openField(r.findingsAr) ?? '';
+        return {
+          ...r,
+          modality: r.modality,
+          bodyPart: r.bodyPartAr || r.bodyPartEn || r.titleAr || r.titleEn,
+          findingsEn,
+          findingsAr,
+          findings: findingsAr || findingsEn,
+        };
+      }),
       chronicAllowances: chronicAllowances.map((a) => ({
         id: a.id,
         drugName: a.nameAr || a.nameEn,
@@ -696,8 +702,8 @@ export class MeService {
       })),
       accessLogs: recentAudits.map((a) => ({
         id: a.id,
-        role: a.role ?? a.user?.role ?? 'DOCTOR',
-        actorRole: a.role ?? a.user?.role ?? 'DOCTOR',
+        role: a.role ?? a.user?.role ?? null,
+        actorRole: a.role ?? a.user?.role ?? null,
         actorNameAr: a.user?.fullNameAr
           ? `${a.user.fullNameAr}${a.user.facilityAr ? ' — ' + a.user.facilityAr : ''}`
           : a.resourceType === 'BREAK_GLASS_NFC'
@@ -708,11 +714,11 @@ export class MeService {
           : a.resourceType === 'BREAK_GLASS_NFC'
             ? 'Emergency Break-Glass NFC Protocol'
             : 'Unified Central System — MoHP',
-        action: `${a.method} ${a.resourceType ?? 'RECORD'}`,
-        resourceType: a.resourceType ?? 'PATIENT',
+        action: `${a.method} ${a.resourceType ?? ''}`.trim(),
+        resourceType: a.resourceType,
         method: a.method,
         createdAt: a.at,
-        ip: a.ip ?? '127.0.0.1',
+        ip: a.ip,
       })),
     };
   }

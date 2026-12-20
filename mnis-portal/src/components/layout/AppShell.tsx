@@ -45,7 +45,6 @@ const PAGES_WITH_DEDICATED_SEARCH = new Set([
   "/reception/citizens",
   "/reception/register",
   "/notifications",
-  "/analytics/ai-strategist",
   "/search",
 ]);
 

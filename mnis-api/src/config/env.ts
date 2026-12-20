@@ -24,6 +24,8 @@ const schema = z.object({
   FIREBASE_SERVICE_ACCOUNT_JSON: z.string().optional(),
   FIREBASE_AUTH_EMULATOR_HOST: z.string().optional(),
   FIRESTORE_EMULATOR_HOST: z.string().optional(),
+  // Share of a dispensed prescription the national insurance (UHIA) pays for an insured patient.
+  INSURANCE_COVERAGE_PCT: z.coerce.number().min(0).max(100).default(80),
   // Ministry AI service (mnis-ai, Python). Unset URL = AI features answer 503 AI_SERVICE_UNAVAILABLE.
   AI_SERVICE_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
   AI_SERVICE_KEY: z.preprocess(emptyToUndefined, z.string().min(24).optional()),

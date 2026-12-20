@@ -262,20 +262,8 @@ export default function StaffUsersPage() {
     setBusy(true);
     try {
       const priEmail = bundleForm.primaryEmail.trim().toLowerCase();
-      const rawSec = bundleForm.secondaryEmail.trim().toLowerCase();
-      const [localPart, domainPart] = priEmail.split("@");
-      const rolePrefix =
-        bundleForm.facilityType === "CLINIC"
-          ? "assistant"
-          : bundleForm.facilityType === "LAB"
-            ? "specialist"
-            : bundleForm.facilityType === "PHARMACY"
-              ? "dispensing"
-              : "doctor";
-      const secEmail =
-        rawSec && rawSec !== priEmail
-          ? rawSec
-          : `${rolePrefix}.${localPart || "staff"}@${domainPart || "mnis.eg"}`;
+      // The second account is created only when the admin entered its email (and names).
+      const secEmail = bundleForm.secondaryEmail.trim().toLowerCase() || undefined;
 
       const res = await api.createFacilityBundle({
         facilityType: bundleForm.facilityType,

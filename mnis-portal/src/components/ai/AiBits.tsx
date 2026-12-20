@@ -41,8 +41,28 @@ const CATEGORY_EN: Record<AiRecommendation["category"], string> = {
   STRUCTURAL: "Long-term",
 };
 
-export function RecommendationCard({ rec, ar, compact = false }: { rec: AiRecommendation; ar: boolean; compact?: boolean }) {
+const FOLLOW_UP: Record<string, { ar: string; en: string }> = {
+  OPEN: { ar: "لم يُتخذ إجراء", en: "Not started" },
+  IN_PROGRESS: { ar: "قيد التنفيذ", en: "In progress" },
+  DONE: { ar: "تم التنفيذ", en: "Done" },
+  REJECTED: { ar: "مرفوضة", en: "Rejected" },
+};
+
+export function RecommendationCard({
+  rec,
+  ar,
+  compact = false,
+  onFollowUp,
+  onBroadcast,
+}: {
+  rec: AiRecommendation;
+  ar: boolean;
+  compact?: boolean;
+  onFollowUp?: (status: "OPEN" | "IN_PROGRESS" | "DONE" | "REJECTED") => void;
+  onBroadcast?: () => void;
+}) {
   const actions = ar ? rec.actionsAr : rec.actionsEn;
+  const status = rec.followUp?.status ?? "OPEN";
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-outline-variant/40 bg-surface-container-lowest p-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -60,6 +80,29 @@ export function RecommendationCard({ rec, ar, compact = false }: { rec: AiRecomm
             <li key={a}>{a}</li>
           ))}
         </ul>
+      )}
+      {(onFollowUp || onBroadcast) && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-outline-variant/30 pt-2">
+          {onFollowUp && (
+            <select
+              value={status}
+              onChange={(e) => onFollowUp(e.target.value as "OPEN" | "IN_PROGRESS" | "DONE" | "REJECTED")}
+              aria-label={ar ? "حالة المتابعة" : "Follow-up status"}
+              className="h-8 rounded-md border border-outline-variant bg-surface-container-lowest px-2 text-xs"
+            >
+              {Object.entries(FOLLOW_UP).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {ar ? v.ar : v.en}
+                </option>
+              ))}
+            </select>
+          )}
+          {onBroadcast && (
+            <button type="button" onClick={onBroadcast} className="rounded-md border border-error/40 px-2 py-1 text-xs font-semibold text-error hover:bg-error/5">
+              {ar ? "إرسال توجيه للمنشآت" : "Send directive to facilities"}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

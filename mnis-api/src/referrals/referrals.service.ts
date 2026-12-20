@@ -190,9 +190,10 @@ export class ReferralsService {
           complaintAr: reasonAr,
           acuity: 1,
           status: 'TRIAGE',
-          // "<department> — <hospital>" lets each hospital's ER board show only its own cases.
-          areaEn: department ? `${department.nameEn} — ${facility.nameEn}` : facility.nameEn,
-          areaAr: department ? `${department.nameAr} — ${facility.nameAr}` : facility.nameAr,
+          // The ER case belongs to the receiving hospital; the department is the area inside it.
+          areaEn: department?.nameEn ?? null,
+          areaAr: department?.nameAr ?? null,
+          facilityId: facility.id,
           referralId: referral.id,
         },
       });
@@ -311,12 +312,11 @@ export class ReferralsService {
             complaintAr: referral.reasonAr,
             acuity: referral.urgency === ReferralUrgency.CRITICAL ? 1 : 3,
             status: 'TRIAGE',
-            areaEn: referral.targetFacility
-              ? `${referral.targetDepartment ? `${referral.targetDepartment.nameEn} — ` : ''}${referral.targetFacility.nameEn}`
-              : referral.departmentEn,
-            areaAr: referral.targetFacility
-              ? `${referral.targetDepartment ? `${referral.targetDepartment.nameAr} — ` : ''}${referral.targetFacility.nameAr}`
-              : referral.departmentAr,
+            // Owned by the receiving hospital (the accepting staff member's facility for
+            // older referrals without a target facility); the department is the area inside it.
+            areaEn: referral.targetDepartment?.nameEn ?? referral.departmentEn,
+            areaAr: referral.targetDepartment?.nameAr ?? referral.departmentAr,
+            facilityId: referral.targetFacilityId ?? user.facilityId ?? null,
             referralId: referral.id,
           },
         });

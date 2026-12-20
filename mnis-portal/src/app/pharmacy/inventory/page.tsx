@@ -31,11 +31,11 @@ export default function PharmacyInventoryPage() {
   const [newDrug, setNewDrug] = useState({
     nameEn: "",
     nameAr: "",
-    form: "Tablet",
-    dose: "500mg",
-    quantity: 120,
-    reorderAt: 30,
-    unitPrice: 45,
+    form: "",
+    dose: "",
+    quantity: "",
+    reorderAt: "",
+    unitPrice: "",
   });
 
   const load = useCallback(async () => {
@@ -78,29 +78,31 @@ export default function PharmacyInventoryPage() {
   }
 
   async function createDrugItem() {
-    if (!newDrug.nameEn.trim() && !newDrug.nameAr.trim()) return;
+    if (!newDrug.nameEn.trim() || !newDrug.nameAr.trim() || newDrug.quantity === "" || newDrug.reorderAt === "" || newDrug.unitPrice === "") {
+      push("error", ar ? "أدخل الاسم بالعربية والإنجليزية والكمية وحد إعادة الطلب وسعر الوحدة" : "Enter both names, quantity, reorder level and unit price");
+      return;
+    }
     setBusyId("create");
     try {
       await api.createDrug({
-        nameEn: newDrug.nameEn.trim() || newDrug.nameAr.trim(),
-        nameAr: newDrug.nameAr.trim() || newDrug.nameEn.trim(),
-        form: newDrug.form,
-        dose: newDrug.dose,
+        nameEn: newDrug.nameEn.trim(),
+        nameAr: newDrug.nameAr.trim(),
+        form: newDrug.form.trim() || undefined,
+        dose: newDrug.dose.trim() || undefined,
         quantity: Number(newDrug.quantity),
         reorderAt: Number(newDrug.reorderAt),
         unitCost: Number(newDrug.unitPrice),
-        unitPrice: Number(newDrug.unitPrice),
       });
       push("success", ar ? "تمت إضافة الصنف الدوائي للمخزن" : "Medication added to inventory");
       setAddModal(false);
       setNewDrug({
         nameEn: "",
         nameAr: "",
-        form: "Tablet",
-        dose: "500mg",
-        quantity: 120,
-        reorderAt: 30,
-        unitPrice: 45,
+        form: "",
+        dose: "",
+        quantity: "",
+        reorderAt: "",
+        unitPrice: "",
       });
       await load();
     } catch (e) {
@@ -172,7 +174,7 @@ export default function PharmacyInventoryPage() {
                       )}
                     </div>
                     <p className="text-xs text-on-surface-variant mt-1">
-                      {pick({ en: r.formEn ?? r.form, ar: r.formAr ?? r.form }, locale) || "Medicine"}
+                      {pick({ en: r.formEn ?? r.form, ar: r.formAr ?? r.form }, locale) || "—"}
                       {(r.unitCost ?? r.unitPrice) ? ` • ${r.unitCost ?? r.unitPrice} EGP` : ""}
                     </p>
                   </div>
@@ -272,7 +274,7 @@ export default function PharmacyInventoryPage() {
                 type="number"
                 className="h-10 w-full rounded-lg bg-surface-container-low px-3 text-sm outline-none"
                 value={newDrug.quantity}
-                onChange={(e) => setNewDrug({ ...newDrug, quantity: +e.target.value })}
+                onChange={(e) => setNewDrug({ ...newDrug, quantity: e.target.value })}
               />
             </div>
             <div>
@@ -283,7 +285,7 @@ export default function PharmacyInventoryPage() {
                 type="number"
                 className="h-10 w-full rounded-lg bg-surface-container-low px-3 text-sm outline-none"
                 value={newDrug.reorderAt}
-                onChange={(e) => setNewDrug({ ...newDrug, reorderAt: +e.target.value })}
+                onChange={(e) => setNewDrug({ ...newDrug, reorderAt: e.target.value })}
               />
             </div>
             <div>
@@ -294,7 +296,7 @@ export default function PharmacyInventoryPage() {
                 type="number"
                 className="h-10 w-full rounded-lg bg-surface-container-low px-3 text-sm outline-none"
                 value={newDrug.unitPrice}
-                onChange={(e) => setNewDrug({ ...newDrug, unitPrice: +e.target.value })}
+                onChange={(e) => setNewDrug({ ...newDrug, unitPrice: e.target.value })}
               />
             </div>
           </div>

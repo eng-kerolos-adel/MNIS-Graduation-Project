@@ -51,6 +51,34 @@ function setup() {
       ]),
     },
     visit: { findMany: jest.fn().mockResolvedValue([]) },
+    labSample: { findMany: jest.fn().mockResolvedValue([]) },
+    bed: {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          status: 'OCCUPIED',
+          wardEn: 'ICU',
+          wardAr: 'العناية',
+          facility: { governorate: 'ASWAN' },
+        },
+        {
+          status: 'AVAILABLE',
+          wardEn: 'General',
+          wardAr: 'عام',
+          facility: { governorate: 'Aswan' },
+        },
+        { status: 'OCCUPIED', wardEn: 'General', wardAr: 'عام', facility: { governorate: null } },
+      ]),
+    },
+    drugInventory: {
+      findMany: jest.fn().mockResolvedValue([
+        { id: 's1', nameEn: 'ORS sachets', nameAr: 'محلول الجفاف', quantity: 300 },
+        { id: 's2', nameEn: 'Amoxicillin 500mg', nameAr: 'أموكسيسيلين', quantity: 120 },
+        { id: 's3', nameEn: 'Vitamin C', nameAr: 'فيتامين سي', quantity: 50 },
+      ]),
+    },
+    prescriptionItem: {
+      findMany: jest.fn().mockResolvedValue([{ nameEn: 'ORS sachets', nameAr: '', quantity: 90 }]),
+    },
   };
   return { svc: new AiService(prisma as never), prisma };
 }
@@ -102,6 +130,18 @@ describe('AiService', () => {
     const body = JSON.parse(init.body);
     expect(body.question).toBe('q');
     expect(body.live.length).toBe(2);
+    // Real capacity per governorate (a hospital without a governorate is not attributed).
+    expect(body.capacity).toEqual([
+      { governorate: 'ASWAN', beds: 2, occupied: 1, icuBeds: 1, icuOccupied: 1 },
+    ]);
+    // Real stock and dispensing per drug class; unclassified medicines are left out.
+    expect(body.supply).toEqual(
+      expect.arrayContaining([
+        { drugClass: 'ORS', stockUnits: 300, dispensed30d: 90 },
+        { drugClass: 'ANTIBIOTICS', stockUnits: 120, dispensed30d: 0 },
+      ]),
+    );
+    expect(body.supply).toHaveLength(2);
   });
 
   it('maps service errors to API errors', async () => {
@@ -123,5 +163,17 @@ describe('AiService', () => {
     expect(classifyClinicalSignal('نزلة معوية واسهال')).toBe('ENTERIC_GI');
     expect(classifyClinicalSignal('Influenza-like illness')).toBe('RESPIRATORY_ILI');
     expect(classifyClinicalSignal('Augmentin 1g')).toBe('ANTIMICROBIAL_SURGE');
+  });
+});
+
+describe('drugClassOf', () => {
+  it('classifies brand and generic names in both languages', () => {
+    const { drugClassOf } = jest.requireActual('../../src/common/drug-class.util');
+    expect(drugClassOf('Augmentin 1g')).toBe('ANTIBIOTICS');
+    expect(drugClassOf('بنادول اكسترا')).toBe('ANTIPYRETICS');
+    expect(drugClassOf('Lantus SoloStar')).toBe('INSULIN');
+    expect(drugClassOf('Concor 5mg')).toBe('CARDIO');
+    expect(drugClassOf('Ringer lactate')).toBe('IV_FLUIDS');
+    expect(drugClassOf('Vitamin C')).toBeNull();
   });
 });

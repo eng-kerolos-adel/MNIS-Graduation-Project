@@ -48,12 +48,17 @@ function setup(rx: Record<string, unknown>) {
   };
   const facilities = {
     requireReceiving: jest.fn().mockResolvedValue({ id: 'pharm-a', nameEn: 'A', nameAr: 'أ' }),
+    requireOwn: jest
+      .fn()
+      .mockResolvedValue({ id: 'pharm-a', type: 'PHARMACY', nameEn: 'A', nameAr: 'أ' }),
   };
+  const stock = { take: jest.fn(), suggest: jest.fn() };
   const svc = new PrescriptionsService(
     prisma as never,
     new CryptoService(),
     notifs as never,
     facilities as never,
+    stock as never,
   );
   return { svc, prisma, notifs, facilities, state };
 }
@@ -62,7 +67,9 @@ describe('Prescription pharmacy assignment', () => {
   it('another pharmacy cannot verify, dispense or reject it', async () => {
     const { svc } = setup({ pharmacyId: 'pharm-b' });
     await expect(svc.verify('rx-1', pharmA)).rejects.toThrow('RX_ASSIGNED_TO_OTHER_PHARMACY');
-    await expect(svc.dispense('rx-1', pharmA)).rejects.toThrow('RX_ASSIGNED_TO_OTHER_PHARMACY');
+    await expect(
+      svc.dispense('rx-1', { allocations: [{ itemId: 'i1', inventoryId: 'inv-1' }] }, pharmA),
+    ).rejects.toThrow('RX_ASSIGNED_TO_OTHER_PHARMACY');
     await expect(svc.reject('rx-1', 'x', pharmA)).rejects.toThrow('RX_ASSIGNED_TO_OTHER_PHARMACY');
   });
 

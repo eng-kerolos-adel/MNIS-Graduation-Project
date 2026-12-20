@@ -5,7 +5,6 @@ import { useCachedState } from "@/lib/hooks/useCachedState";
 import {
   Activity,
   ShieldCheck,
-  Thermometer,
   Pill,
   AlertOctagon,
   RefreshCw,
@@ -108,8 +107,8 @@ export default function MohpStrategicDecisionsPage() {
         }
         badge={
           ar
-            ? "غرفة القرار الوطني • 120 مليون مواطن"
-            : "National Health Command • 120M Base"
+            ? `غرفة القرار الوطني • ${data?.activeSystemCoverage ?? 0} مواطن مسجل`
+            : `National decision room • ${data?.activeSystemCoverage ?? 0} registered citizens`
         }
         meta={
           <span className="text-xs text-on-surface-variant font-mono">
@@ -249,6 +248,13 @@ export default function MohpStrategicDecisionsPage() {
               <Badge tone="error">{ar ? "حالة تأهب نشطة" : "Active Alerts"}</Badge>
             </CardHeader>
             <CardContent>
+              {mohp.outbreakAlerts.length === 0 && (
+                <p className="text-sm text-on-surface-variant">
+                  {data?.aiAvailable
+                    ? ar ? "لا توجد إنذارات وبائية حالياً." : "No outbreak alerts right now."
+                    : ar ? "خدمة الذكاء الاصطناعي للوزارة غير متاحة الآن، لذلك لا تظهر إنذارات أو قرارات مقترحة." : "The ministry AI service is unavailable, so no alerts or proposed decisions are shown."}
+                </p>
+              )}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 {mohp.outbreakAlerts.map((alert: any, idx: number) => (
                   <div
@@ -287,50 +293,8 @@ export default function MohpStrategicDecisionsPage() {
             </CardContent>
           </Card>
 
-          {/* Vaccine Cold-Chain & Strategic Drug Reserves */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Thermometer className="h-5 w-5 text-emerald-500" />
-                  {ar
-                    ? "سلسلة التبريد ومخزون الأمصال واللقاحات القومية"
-                    : "Vaccine Cold-Chain Telemetry & Strategic Reserves"}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-4">
-                <div className="flex items-center justify-between p-3 bg-surface-container rounded-lg">
-                  <span className="text-sm font-semibold">
-                    {ar
-                      ? `سلامة درجات الحرارة (${mohp.vaccineColdChain.activeSensors} مستشعراً):`
-                      : `Telemetry Compliance (${mohp.vaccineColdChain.activeSensors} Sensors):`}
-                  </span>
-                  <span className="text-emerald-500 font-bold">
-                    {mohp.vaccineColdChain.telemetryCompliancePct}%
-                  </span>
-                </div>
-                <div className="flex flex-col gap-2">
-                  {mohp.vaccineColdChain.strategicReserves.map((v: any, idx: number) => (
-                    <div
-                      key={idx}
-                      className="flex items-center justify-between p-3 border border-outline-variant/30 rounded-lg"
-                    >
-                      <div>
-                        <p className="text-sm font-bold text-on-surface">{v.vaccineName}</p>
-                        <p className="text-xs text-on-surface-variant">
-                          {ar
-                            ? `مخزون استراتيجي يكفي: ${v.targetBufferMonths} أشهر`
-                            : `Buffer: ${v.targetBufferMonths} Months`}
-                        </p>
-                      </div>
-                      <span className="text-xs font-mono font-bold bg-surface-container-high px-2.5 py-1 rounded">
-                        {Number(v.availableDoses).toLocaleString()} {ar ? "جرعة" : "Doses"}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
+          {/* National medicine reserves (real pharmacy stock vs. last 30 days of dispensing) */}
+          <div className="grid grid-cols-1 gap-6">
 
             <Card>
               <CardHeader>
@@ -351,8 +315,8 @@ export default function MohpStrategicDecisionsPage() {
                       <p className="text-sm font-bold text-on-surface">{d.category}</p>
                       <p className="text-xs text-on-surface-variant">
                         {ar
-                          ? `رصيد الجمهورية: ${d.nationalStockDays} يوم استهلاك`
-                          : `National Stock: ${d.nationalStockDays} Days`}
+                          ? d.nationalStockDays == null ? `المتاح ${d.unitsOnHand} وحدة — لم يُصرف شيء خلال 30 يوماً` : `يكفي ${d.nationalStockDays} يوماً بمعدل صرف آخر 30 يوماً (${d.unitsOnHand} وحدة)`
+                          : d.nationalStockDays == null ? `${d.unitsOnHand} units on hand — nothing dispensed in 30 days` : `Lasts ${d.nationalStockDays} days at the last 30 days pace (${d.unitsOnHand} units)`}
                       </p>
                     </div>
                     <Badge tone={d.status === "OPTIMAL" ? "success" : "warning"}>

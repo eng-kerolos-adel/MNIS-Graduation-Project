@@ -464,7 +464,7 @@ export class NfcCardsService {
       });
       if (!recentScanNotif) {
         const facilityAr = staffMeta?.facilityAr || 'منشأة طبية معتمدة';
-        const facilityEn = staffMeta?.facilityEn || 'Verified MNIS Facility';
+        const facilityEn = staffMeta?.facilityEn || null;
         await this.notifs
           .sendToUser(
             citizenUser.id,

@@ -8,6 +8,7 @@ import { useApiError } from "@/lib/api/useApiError";
 import { useCachedState } from "@/lib/hooks/useCachedState";
 import { api, type FacilityInfo, type FacilityType } from "@/lib/data/service";
 import { PageHeader } from "@/components/layout/PageHeader";
+import { UnassignedRecordsCard } from "@/components/admin/UnassignedRecordsCard";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -157,6 +158,8 @@ export default function AdminFacilitiesPage() {
           </Button>
         }
       />
+
+      <UnassignedRecordsCard ar={ar} facilities={items} />
 
       <div className="flex flex-wrap items-center gap-2">
         {(["ALL", ...TYPES.map((t) => t.value)] as const).map((t) => (

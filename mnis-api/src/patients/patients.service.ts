@@ -142,21 +142,15 @@ export class PatientsService {
     if (u.role === Role.DOCTOR) return;
     if (await hasConsentedOpenReferral(this.prisma, patientId, u.facilityId)) return;
     if (u.role === Role.HOSPITAL_STAFF && u.facilityId) {
-      // Emergency access only for a patient in *this* hospital's ER (cases carry the hospital name).
-      const hospital = await this.prisma.facility.findUnique({
-        where: { id: u.facilityId },
-        select: { nameEn: true },
+      // Emergency access only for a patient currently in *this* hospital's ER or admitted there.
+      const inEr = await this.prisma.erCase.findFirst({
+        where: {
+          patientId,
+          facilityId: u.facilityId,
+          status: { in: ['TRIAGE', 'IN_TREATMENT', 'AWAITING_BED', 'ADMITTED'] },
+        },
+        select: { id: true },
       });
-      const inEr = hospital
-        ? await this.prisma.erCase.findFirst({
-            where: {
-              patientId,
-              status: { in: ['TRIAGE', 'IN_TREATMENT', 'AWAITING_BED', 'ADMITTED'] },
-              areaEn: { contains: hospital.nameEn, mode: 'insensitive' },
-            },
-            select: { id: true },
-          })
-        : null;
       if (inEr) return;
     }
     throw new ForbiddenException('PATIENT_CONSENT_REQUIRED');

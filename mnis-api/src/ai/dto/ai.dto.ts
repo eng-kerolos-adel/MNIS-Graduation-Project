@@ -21,3 +21,9 @@ export class AiForecastQueryDto {
   @IsOptional() @IsString() @Matches(/^[A-Z_]{2,32}$/) syndrome?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(7) @Max(28) horizon?: number;
 }
+
+export class FollowUpDto {
+  @IsIn(['OPEN', 'IN_PROGRESS', 'DONE', 'REJECTED']) status:
+    'OPEN' | 'IN_PROGRESS' | 'DONE' | 'REJECTED';
+  @IsOptional() @IsString() @MaxLength(1000) note?: string;
+}

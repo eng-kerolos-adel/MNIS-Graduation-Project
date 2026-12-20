@@ -129,7 +129,7 @@ def build(ins: Insights) -> list[dict]:
             "rationaleAr": (
                 f"المخزون الحالي يكفي {d['daysOfCover']} يوم فقط بمعدل الاستهلاك المتوقع "
                 f"({d['dailyUseForecast']:,} وحدة يوميًا"
-                + (f"، بزيادة {d['demandChangePct']:.0f}% عن الأسبوع الماضي" if d["demandChangePct"] > 0 else "")
+                + (f"، بزيادة {d['demandChangePct']:.0f}% عن الأسبوع الماضي" if (d["demandChangePct"] or 0) > 0 else "")
                 + ")."
             ),
             "rationaleEn": f"Stock covers only {d['daysOfCover']} days at the forecast use of {d['dailyUseForecast']:,} units/day.",
@@ -160,12 +160,16 @@ def build(ins: Insights) -> list[dict]:
             "titleAr": f"تخفيف الضغط على مستشفيات {g['ar']}",
             "titleEn": f"Relieve hospital pressure in {g['en']}",
             "rationaleAr": (
-                f"إشغال الأسرة {r['bedOccupancyPct']}% والعناية المركزة {r['icuOccupancyPct']}%، "
-                f"والمتوقع خلال 14 يومًا {r['projected14dPct']}%. المتاح الآن {r['freeBeds']} سرير."
+                f"إشغال الأسرة {r['bedOccupancyPct']}%"
+                + (f" والعناية المركزة {r['icuOccupancyPct']}%" if r["icuOccupancyPct"] is not None else "")
+                + (f"، والمتوقع خلال 14 يومًا {r['projected14dPct']}%" if r["projected14dPct"] is not None else "")
+                + f". المتاح الآن {r['freeBeds']} سرير."
             ),
             "rationaleEn": (
-                f"Bed occupancy {r['bedOccupancyPct']}%, ICU {r['icuOccupancyPct']}%, "
-                f"projected {r['projected14dPct']}% in 14 days; {r['freeBeds']} beds free."
+                f"Bed occupancy {r['bedOccupancyPct']}%"
+                + (f", ICU {r['icuOccupancyPct']}%" if r["icuOccupancyPct"] is not None else "")
+                + (f", projected {r['projected14dPct']}% in 14 days" if r["projected14dPct"] is not None else "")
+                + f"; {r['freeBeds']} beds free."
             ),
             "actionsAr": ["تحويل الحالات المستقرة لمستشفيات المحافظات المجاورة عبر نظام التحويلات",
                           "تأجيل العمليات غير العاجلة مؤقتًا",

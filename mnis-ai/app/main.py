@@ -51,8 +51,24 @@ class LiveRow(BaseModel):
     count: float = Field(ge=0, le=10_000)
 
 
+class CapacityRow(BaseModel):
+    governorate: str = Field(max_length=32)
+    beds: int = Field(ge=0, le=100_000)
+    occupied: int = Field(ge=0, le=100_000)
+    icuBeds: int = Field(default=0, ge=0, le=100_000)
+    icuOccupied: int = Field(default=0, ge=0, le=100_000)
+
+
+class SupplyRow(BaseModel):
+    drugClass: str = Field(max_length=32)
+    stockUnits: int = Field(ge=0, le=1_000_000_000)
+    dispensed30d: int = Field(ge=0, le=1_000_000_000)
+
+
 class Body(BaseModel):
     live: list[LiveRow] = Field(default_factory=list, max_length=20_000)
+    capacity: list[CapacityRow] = Field(default_factory=list, max_length=100)
+    supply: list[SupplyRow] = Field(default_factory=list, max_length=50)
 
 
 class ForecastBody(Body):
@@ -71,21 +87,32 @@ _cache: OrderedDict[str, Insights] = OrderedDict()
 _lock = asyncio.Lock()
 
 
-def _key(today: date, rows: list[LiveRow]) -> str:
-    raw = json.dumps([r.model_dump() for r in rows], sort_keys=True) if settings.data_mode == "blended" else ""
+def _key(today: date, body: Body) -> str:
+    raw = ""
+    if settings.data_mode == "blended":
+        raw = json.dumps(
+            {"l": [r.model_dump() for r in body.live], "c": [r.model_dump() for r in body.capacity], "s": [r.model_dump() for r in body.supply]},
+            sort_keys=True,
+        )
     return f"{today.isoformat()}:{settings.data_mode}:{hashlib.sha256(raw.encode()).hexdigest()[:16]}"
 
 
-async def insights(rows: list[LiveRow]) -> Insights:
+async def insights(body: Body) -> Insights:
     today = date.today()
-    key = _key(today, rows)
+    key = _key(today, body)
     async with _lock:
         if key in _cache:
             _cache.move_to_end(key)
             return _cache[key]
 
         def build() -> Insights:
-            data = synthetic.generate(today, [r.model_dump() for r in rows], settings.data_mode)
+            data = synthetic.generate(
+                today,
+                [r.model_dump() for r in body.live],
+                settings.data_mode,
+                [r.model_dump() for r in body.capacity],
+                [r.model_dump() for r in body.supply],
+            )
             ins = Insights(data)
             _ = ins.alerts, ins.supply, ins.capacity  # warm the expensive parts off the event loop
             return ins
@@ -99,14 +126,29 @@ async def insights(rows: list[LiveRow]) -> Insights:
 
 def data_notice(ins: Insights) -> dict:
     live = ins.data.live_total
+    gov = len(ins.data.live_capacity)
+    drugs = len(ins.data.live_supply)
+    extras_ar = []
+    extras_en = []
+    if live:
+        extras_ar.append(f"{live:,} إشارة صحية حقيقية")
+        extras_en.append(f"{live:,} real health signals")
+    if gov:
+        extras_ar.append(f"إشغال أسرّة حقيقي في {gov} محافظة")
+        extras_en.append(f"real bed occupancy in {gov} governorate(s)")
+    if drugs:
+        extras_ar.append(f"مخزون وصرف حقيقي لـ {drugs} فئة دوائية")
+        extras_en.append(f"real stock and dispensing for {drugs} drug class(es)")
     return {
         "mode": settings.data_mode,
         "synthetic": True,
         "liveSignalsIncluded": live,
+        "liveCapacityGovernorates": gov,
+        "liveSupplyClasses": drugs,
         "noticeAr": "التحليل مبني على بيانات قومية تجريبية (اصطناعية) لمدة سنتين"
-        + (f"، مضافًا إليها {live:,} إشارة حقيقية من منظومة MNIS." if live else "."),
+        + (f"، مع بيانات حقيقية من منظومة MNIS: {'، '.join(extras_ar)}." if extras_ar else "."),
         "noticeEn": "Analysis runs on two years of synthetic national data"
-        + (f", plus {live:,} real signals from MNIS." if live else "."),
+        + (f", with real MNIS data: {', '.join(extras_en)}." if extras_en else "."),
         "dataUntil": ins.end().isoformat(),
     }
 
@@ -128,7 +170,7 @@ async def meta() -> dict:
 
 @app.post("/v1/overview", dependencies=[Depends(require_key)])
 async def overview(body: Body) -> dict:
-    ins = await insights(body.live)
+    ins = await insights(body)
     recs = recommend.build(ins)
     return {
         "period": ins.period(),
@@ -145,7 +187,7 @@ async def overview(body: Body) -> dict:
 
 @app.post("/v1/alerts", dependencies=[Depends(require_key)])
 async def alerts(body: Body) -> dict:
-    ins = await insights(body.live)
+    ins = await insights(body)
     return {"period": ins.period(), "alerts": ins.alerts, "capacity": ins.capacity, "supply": ins.supply, "dataNotice": data_notice(ins)}
 
 
@@ -155,25 +197,25 @@ async def forecast(body: ForecastBody) -> dict:
         raise HTTPException(400, "UNKNOWN_GOVERNORATE")
     if body.syndrome and body.syndrome not in {s.key for s in SYNDROMES}:
         raise HTTPException(400, "UNKNOWN_SYNDROME")
-    ins = await insights(body.live)
+    ins = await insights(body)
     result = await asyncio.to_thread(ins.forecast_series, body.governorate, body.syndrome, body.horizon)
     return {**result, "dataNotice": data_notice(ins)}
 
 
 @app.post("/v1/recommendations", dependencies=[Depends(require_key)])
 async def recommendations(body: Body) -> dict:
-    ins = await insights(body.live)
+    ins = await insights(body)
     return {"period": ins.period(), "recommendations": await asyncio.to_thread(recommend.build, ins), "dataNotice": data_notice(ins)}
 
 
 @app.post("/v1/ask", dependencies=[Depends(require_key)])
 async def ask(body: AskBody) -> dict:
-    ins = await insights(body.live)
+    ins = await insights(body)
     result = await qa.answer(ins, body.question.strip(), body.locale)
     return {"question": body.question.strip(), **result, "dataNotice": data_notice(ins)}
 
 
 @app.post("/v1/reports/weekly", dependencies=[Depends(require_key)])
 async def weekly_report(body: Body) -> dict:
-    ins = await insights(body.live)
+    ins = await insights(body)
     return await report.weekly(ins, data_notice(ins))

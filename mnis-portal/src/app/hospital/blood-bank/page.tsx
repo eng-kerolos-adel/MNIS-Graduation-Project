@@ -3,7 +3,10 @@ import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card } from "@/components/ui/Card";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
-import { api } from "@/lib/data/service";
+import { api, patientId } from "@/lib/data/service";
+import { pick } from "@/lib/utils/format";
+import type { NationalIdentity } from "@/types/domain";
+import { Modal } from "@/components/ui/Modal";
 import { Droplets, PlusCircle, CheckCircle2, AlertTriangle, RefreshCw } from "lucide-react";
 
 const BLOOD_TYPES = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
@@ -24,6 +27,32 @@ export default function BloodBankPage() {
     expiresAt: new Date(Date.now() + 35 * 86400000).toISOString().slice(0, 10),
   });
   const [toast, setToast] = useState<{ type: "ok" | "err"; msg: string } | null>(null);
+  // Transfusion: a unit is marked USED only for a named patient (traceability).
+  const [transfuseId, setTransfuseId] = useState<string | null>(null);
+  const [patientQuery, setPatientQuery] = useState("");
+  const [patientHits, setPatientHits] = useState<NationalIdentity[]>([]);
+
+  const searchRecipients = async () => {
+    if (patientQuery.trim().length < 2) return;
+    try {
+      setPatientHits(await api.searchPatients(patientQuery.trim()));
+    } catch (err: any) {
+      setToast({ type: "err", msg: err?.message ?? "Search failed" });
+    }
+  };
+
+  const confirmTransfusion = async (p: NationalIdentity) => {
+    if (!transfuseId) return;
+    try {
+      await api.updateBloodUnit(transfuseId, { status: "USED", usedForId: patientId(p) });
+      setTransfuseId(null);
+      setPatientHits([]);
+      setPatientQuery("");
+      await load();
+    } catch (err: any) {
+      setToast({ type: "err", msg: err?.message ?? "Failed to record transfusion" });
+    }
+  };
 
   const load = async () => {
     setLoading(true);
@@ -44,7 +73,8 @@ export default function BloodBankPage() {
     try {
       await api.createBloodUnit({
         ...form,
-        bagBarcode: form.bagBarcode || `BB-${Date.now().toString().slice(-6)}`,
+        // Left empty, the server assigns a unique bag code.
+        bagBarcode: form.bagBarcode.trim() || undefined,
       });
       setToast({ type: "ok", msg: isAr ? "تمت إضافة وحدة الدم للمخزون الاستراتيجي بنجاح" : "Blood unit added to inventory" });
       setShowAdd(false);
@@ -217,7 +247,7 @@ export default function BloodBankPage() {
                       )}
                       {(u.status === "AVAILABLE" || u.status === "RESERVED") && (
                         <button
-                          onClick={() => changeStatus(u.id, "USED")}
+                          onClick={() => setTransfuseId(u.id)}
                           className="px-2.5 py-1 rounded bg-primary text-on-primary text-xs font-semibold hover:opacity-90"
                         >
                           {isAr ? "صرف طارئ" : "Dispense"}
@@ -231,6 +261,20 @@ export default function BloodBankPage() {
           </div>
         )}
       </Card>
+      <Modal open={!!transfuseId} onClose={() => setTransfuseId(null)} title={isAr ? "تسجيل نقل الدم لمريض" : "Record a transfusion"}>
+        <div className="flex flex-col gap-3">
+          <div className="flex gap-2">
+            <input value={patientQuery} onChange={(e) => setPatientQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && searchRecipients()} placeholder={isAr ? "ابحث باسم المريض أو كود MTI أو الرقم القومي" : "Search patient name, MTI or national ID"} className="h-10 flex-1 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-sm" />
+            <button type="button" onClick={searchRecipients} className="rounded-lg bg-primary px-3 text-sm font-semibold text-on-primary">{isAr ? "بحث" : "Search"}</button>
+          </div>
+          {patientHits.map((p) => (
+            <button key={patientId(p)} type="button" onClick={() => confirmTransfusion(p)} className="rounded-lg border border-outline-variant/40 p-2 text-start text-sm hover:bg-primary/5">
+              <span className="font-semibold">{pick(p.fullName, locale)}</span> <span className="text-xs text-on-surface-variant">{p.mti}</span>
+            </button>
+          ))}
+          <p className="text-xs text-on-surface-variant">{isAr ? "اختر المريض الذي نُقل إليه الكيس؛ لا يمكن التراجع بعد التسجيل." : "Pick the patient who received this unit; this cannot be undone."}</p>
+        </div>
+      </Modal>
     </div>
   );
 }

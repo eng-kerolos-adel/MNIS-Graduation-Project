@@ -7,6 +7,8 @@ import { api } from "@/lib/data/service";
 import { Radar, CheckCircle2, AlertTriangle, Wrench, PlusCircle, RefreshCw } from "lucide-react";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+const QC_STATUS_EN: Record<string, string> = { ONLINE: "Online", OVERDUE: "Calibration overdue", NOT_CALIBRATED: "Not calibrated yet", FAILED: "Last calibration failed", OUT_OF_SERVICE: "Out of service" };
+const QC_STATUS_AR: Record<string, string> = { ONLINE: "يعمل", OVERDUE: "تأخرت المعايرة", NOT_CALIBRATED: "لم يُعاير بعد", FAILED: "فشلت آخر معايرة", OUT_OF_SERVICE: "خارج الخدمة" };
 export default function QcCalibrationPage() {
   const { locale } = useLocale();
   const isAr = locale === "ar";
@@ -191,15 +193,15 @@ export default function QcCalibrationPage() {
               <div>
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="text-xs font-mono text-on-surface-variant">{inst.code} · {inst.model}</div>
+                    <div className="text-xs font-mono text-on-surface-variant">{[inst.code, isAr ? inst.locationAr : inst.locationEn].filter(Boolean).join(" · ") || "—"}</div>
                     <h3 className="font-bold text-base mt-0.5">{isAr ? inst.nameAr : inst.nameEn}</h3>
                   </div>
                   <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
                     inst.status === "ONLINE" ? "bg-emerald-500/10 text-emerald-600" :
-                    inst.status === "CALIBRATING" ? "bg-amber-500/10 text-amber-600" :
+                    inst.status === "OVERDUE" || inst.status === "NOT_CALIBRATED" ? "bg-amber-500/10 text-amber-600" :
                     "bg-red-500/10 text-red-600"
                   }`}>
-                    {inst.status}
+                    {(isAr ? QC_STATUS_AR : QC_STATUS_EN)[inst.status as string] ?? inst.status}
                   </span>
                 </div>
 

@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import { Audit, AuthUser, CurrentUser, Roles } from '../common/decorators';
 import { QueueService } from './queue.service';
-import { CreateTicketDto, UpdateVisitStatusDto } from './dto/queue.dto';
+import { CreateTicketDto, UpdateVisitStatusDto, CallNextDto } from './dto/queue.dto';
 
 @ApiTags('queue')
 @ApiBearerAuth()
@@ -23,7 +23,7 @@ export class QueueController {
   }
   @Post('call-next')
   @Roles(Role.DOCTOR, Role.RECEPTIONIST, Role.HOSPITAL_STAFF)
-  callNext(@CurrentUser() u: AuthUser, @Body() body?: { doctorId?: string }) {
+  callNext(@CurrentUser() u: AuthUser, @Body() body: CallNextDto) {
     return this.svc.callNext(u, body?.doctorId);
   }
   @Patch(':id/status')
