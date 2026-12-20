@@ -12,4 +12,5 @@ delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
 delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
 delete process.env.K_SERVICE;
 delete process.env.FUNCTION_TARGET;
-delete process.env.GEMINI_API_KEY;
+delete process.env.AI_SERVICE_URL;
+delete process.env.AI_SERVICE_KEY;

@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
+const emptyToUndefined = (v: unknown) => (v === '' ? undefined : v);
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.coerce.number().default(3001),
@@ -22,7 +24,10 @@ const schema = z.object({
   FIREBASE_SERVICE_ACCOUNT_JSON: z.string().optional(),
   FIREBASE_AUTH_EMULATOR_HOST: z.string().optional(),
   FIRESTORE_EMULATOR_HOST: z.string().optional(),
-  GEMINI_API_KEY: z.string().optional(),
+  // Ministry AI service (mnis-ai, Python). Unset URL = AI features answer 503 AI_SERVICE_UNAVAILABLE.
+  AI_SERVICE_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
+  AI_SERVICE_KEY: z.preprocess(emptyToUndefined, z.string().min(24).optional()),
+  AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300000).default(55000),
   // Patient SMS (referral/prescription updates). 'off' = log only; set a provider + its keys to send.
   SMS_PROVIDER: z.enum(['off', 'twilio']).default('off'),
   TWILIO_ACCOUNT_SID: z.string().optional(),

@@ -109,6 +109,7 @@ export const dictionaries = {
         compliance: "Compliance & KPIs",
       },
       analytics: {
+        aiCenter: "Ministry AI Center",
         aiStrategist: "Ministry AI Strategist & Outbreak SEIR",
         ministries: "MoHP Strategic Decisions",
         overview: "Overview Command",
@@ -234,6 +235,7 @@ export const dictionaries = {
         compliance: "الامتثال ومؤشرات الأداء",
       },
       analytics: {
+        aiCenter: "مركز الذكاء الاصطناعي للوزارة",
         aiStrategist: "المساعد الاستراتيجي والتنبؤ الوبائي (SEIR)",
         ministries: "القرارات الاستراتيجية لوزارة الصحة",
         overview: "غرفة القيادة العامة",

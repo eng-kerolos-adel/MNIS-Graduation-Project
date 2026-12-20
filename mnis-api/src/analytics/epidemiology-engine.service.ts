@@ -3,15 +3,8 @@ import { NotifType, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EGYPT_GOVERNORATES, haversineKm, normalizeGovernorate } from '../common/egypt-geo.util';
 import { NotificationsService } from '../notifications/notifications.service';
-import { env } from '../config/env';
-
-type SyndromeKey =
-  | 'RESPIRATORY_ILI'
-  | 'ENTERIC_GI'
-  | 'VECTOR_FEBRILE'
-  | 'CARDIOMETABOLIC'
-  | 'ANTIMICROBIAL_SURGE'
-  | 'CRITICAL_ER_SURGE';
+import { AiService } from '../ai/ai.service';
+import { classifyClinicalSignal, type SyndromeKey } from '../common/clinical-signal.util';
 
 const SYNDROMES: Array<{
   key: SyndromeKey;
@@ -71,30 +64,6 @@ const SYNDROMES: Array<{
   },
 ];
 
-function classifyClinicalSignal(text: string): SyndromeKey {
-  const s = text.toLowerCase();
-  if (
-    /resp|cough|pneum|asthma|bronch|flu|influenza|fever|تنفس|صدر|سعال|التهاب رئوي|انفلونزا|ربو|كحة/.test(
-      s,
-    )
-  ) {
-    return 'RESPIRATORY_ILI';
-  }
-  if (/gastro|diarrh|vomit|enter|stomach|dehydr|معوي|اسهال|قيء|مغص|جفاف/.test(s)) {
-    return 'ENTERIC_GI';
-  }
-  if (/dengue|malaria|vector|rash|hemorrh|حمى|ضنك|نواقل|فيروس/.test(s)) {
-    return 'VECTOR_FEBRILE';
-  }
-  if (/augmentin|amox|azithro|ceftri|cipro|antibiotic|مضاد|أوغمنتين|أزيثرو|سيف/.test(s)) {
-    return 'ANTIMICROBIAL_SURGE';
-  }
-  if (/cardio|hyper|diabet|insulin|angina|stroke|ضغط|سكر|قلب|أنسولين/.test(s)) {
-    return 'CARDIOMETABOLIC';
-  }
-  return 'CRITICAL_ER_SURGE';
-}
-
 function clamp(v: number, min: number, max: number) {
   return Math.max(min, Math.min(max, v));
 }
@@ -104,6 +73,7 @@ export class EpidemiologyEngineService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifs: NotificationsService,
+    private readonly ai: AiService,
   ) {}
 
   async computeStrategicForecast(focusGovernorate?: string) {
@@ -582,63 +552,28 @@ export class EpidemiologyEngineService {
       .filter(Boolean)
       .join('\n\n');
 
-    // Optional live Gemini synthesis when GEMINI_API_KEY is configured cleanly on server
-    const apiKey = env.GEMINI_API_KEY?.trim();
-    if (apiKey && q.length > 0) {
+    // Ask the ministry AI service (own local model, grounded in its own engine) when it is
+    // configured; the deterministic briefing above stays the answer if it is off or unreachable.
+    let mode: 'ai-service' | 'rules' = 'rules';
+    if (this.ai.configured && q.length > 0) {
       try {
-        const contextPayload = JSON.stringify({
-          nationalSummary: forecast.nationalSummary,
-          topRegions: forecast.regions.slice(0, 5).map((r) => ({
-            ar: r.ar,
-            en: r.en,
-            riskScore: r.riskScore,
-            zScore: r.zScore,
-            rt: r.effectiveRt,
-            syndromeAr: r.dominantSyndrome.ar,
-            day14Active: r.projectedDay14Active,
-            day14Icu: r.projectedDay14Icu,
-          })),
-          corridors: forecast.spilloverCorridors.slice(0, 3),
-          lowStockDrugs: forecast.lowStockDrugs.map((d) => d.nameAr),
+        const res = await this.ai.call<{ answer?: string; mode?: string }>('/v1/ask', {
+          question: q,
+          locale,
         });
-        const sysPrompt = isAr
-          ? 'أنت المستشار الاستراتيجي الشخصي لوزير الصحة في منظومة MNIS. اعتمد حصراً على الأرقام الحقيقية الممررة من محرك SEIR وCUSUM والجاذبية المكانية واكتب إجابة تنفيذية مركزة واحترافية باللغة العربية مع خطوات عملية واضحة.'
-          : 'You are the Personal Strategic Advisor for the Ministry of Health on MNIS. Ground your concise executive answer strictly in the live SEIR/CUSUM/Gravity telemetry JSON provided.';
-        const geminiRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-          {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: sysPrompt }] },
-              contents: [
-                {
-                  parts: [
-                    { text: `Question: ${q}\nLive Epidemiological Telemetry: ${contextPayload}` },
-                  ],
-                },
-              ],
-              generationConfig: { temperature: 0.25, maxOutputTokens: 900 },
-            }),
-          },
-        );
-        if (geminiRes.ok) {
-          const json = (await geminiRes.json()) as {
-            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-          };
-          const gemText = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-          if (gemText) {
-            if (isAr) answerAr = gemText;
-            else answerEn = gemText;
-          }
+        if (res.answer) {
+          if (isAr) answerAr = res.answer;
+          else answerEn = res.answer;
+          mode = 'ai-service';
         }
       } catch {
-        /* keep deterministic 5-layer engine response seamlessly */
+        /* keep the deterministic engine response */
       }
     }
 
     return {
       question: q,
+      mode,
       answeredAt: new Date().toISOString(),
       answer: isAr ? answerAr : answerEn,
       answerAr,

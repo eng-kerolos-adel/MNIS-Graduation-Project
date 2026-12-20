@@ -65,6 +65,9 @@ const MESSAGES: Record<string, { en: string; ar: string }> = {
   MFA_STAFF_ONLY: { en: "Two-step verification is for staff accounts", ar: "التحقق بخطوتين متاح لحسابات الكوادر فقط" },
   MFA_NOT_ENABLED: { en: "Two-step verification is not on", ar: "التحقق بخطوتين غير مفعّل" },
   SMS_SEND_FAILED: { en: "Couldn't send the text message — try again", ar: "تعذّر إرسال الرسالة — حاول مرة أخرى" },
+  AI_SERVICE_UNAVAILABLE: { en: "The ministry AI service is not reachable right now", ar: "خدمة الذكاء الاصطناعي للوزارة غير متاحة حالياً" },
+  UNKNOWN_GOVERNORATE: { en: "Unknown governorate", ar: "محافظة غير معروفة" },
+  UNKNOWN_SYNDROME: { en: "Unknown disease group", ar: "مجموعة مرضية غير معروفة" },
   NO_DELETION_REQUEST_PENDING: { en: "No pending deletion request exists for this citizen", ar: "لا يوجد طلب حذف معلّق لهذا المواطن" },
 };
 

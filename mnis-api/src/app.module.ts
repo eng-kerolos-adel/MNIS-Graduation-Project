@@ -18,6 +18,7 @@ import { PrescriptionsModule } from './prescriptions/prescriptions.module';
 import { LabModule } from './lab/lab.module';
 import { HospitalModule } from './hospital/hospital.module';
 import { AnalyticsModule } from './analytics/analytics.module';
+import { AiModule } from './ai/ai.module';
 import { AdminModule } from './admin/admin.module';
 import { ReceptionModule } from './reception/reception.module';
 import { MeModule } from './me/me.module';
@@ -46,6 +47,7 @@ import { HealthController } from './health/health.controller';
     LabModule,
     HospitalModule,
     AnalyticsModule,
+    AiModule,
     AdminModule,
     ReceptionModule,
     MeModule,

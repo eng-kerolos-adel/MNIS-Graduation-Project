@@ -240,3 +240,19 @@
     transform: translateY(0);
   }
 }
+
+/* Weekly AI report: print only the report itself (sidebar, header and tabs hidden). */
+@media print {
+  body:has(.ai-report) * {
+    visibility: hidden;
+  }
+  .ai-report,
+  .ai-report * {
+    visibility: visible;
+  }
+  .ai-report {
+    position: absolute;
+    inset: 0;
+    box-shadow: none;
+  }
+}

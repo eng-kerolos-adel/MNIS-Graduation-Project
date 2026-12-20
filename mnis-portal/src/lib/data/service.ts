@@ -486,6 +486,22 @@ export const api = {
   dispatchStrategicDirective: (body: { governorate: string; severity: "ELEVATED" | "CRITICAL"; titleAr: string; titleEn: string; messageAr: string; messageEn: string }) =>
     post<Raw>("/analytics/strategic-directive", body),
 
+  /* ---------------- Ministry AI service (Phase 3) ---------------- */
+  getAiStatus: () => request<AiStatus>("/ai/status"),
+  getAiOverview: () => request<AiOverview>("/ai/overview"),
+  getAiAlerts: () => request<AiAlertsResponse>("/ai/alerts"),
+  getAiForecast: (q: { governorate?: string; syndrome?: string; horizon?: number } = {}) => {
+    const p = new URLSearchParams();
+    if (q.governorate) p.set("governorate", q.governorate);
+    if (q.syndrome) p.set("syndrome", q.syndrome);
+    if (q.horizon) p.set("horizon", String(q.horizon));
+    const qs = p.toString();
+    return request<AiForecast>(`/ai/forecast${qs ? `?${qs}` : ""}`);
+  },
+  getAiRecommendations: () => request<{ period: AiPeriod; recommendations: AiRecommendation[]; dataNotice: AiDataNotice }>("/ai/recommendations"),
+  askAi: (question: string, locale: "ar" | "en" = "ar") => post<AiAnswer>("/ai/ask", { question, locale }),
+  getAiWeeklyReport: () => request<AiWeeklyReport>("/ai/reports/weekly"),
+
   /* ---------------- NEW: NFC Emergency Verification & Hardware Binding ---------------- */
   verifyNfcCard: (token: string, uid?: string) =>
     post<Raw>("/nfc-cards/verify", uid ? { token, uid } : { token }),
@@ -568,3 +584,128 @@ export const api = {
   triggerEmergencyAlert: (body: { severity: "CRITICAL" | "URGENT"; location: string; patientMti?: string; details: string }) =>
     post<{ ok: boolean; dispatchedCount: number; timestamp: string }>("/notifications/emergency-alert", body),
 };
+
+/* ---------------- Ministry AI types ---------------- */
+export type AiLevel = "CRITICAL" | "HIGH" | "WATCH";
+export interface AiPeriod { from: string; to: string }
+export interface AiDataNotice { mode: string; synthetic: boolean; liveSignalsIncluded: number; noticeAr: string; noticeEn: string; dataUntil: string }
+export interface AiNamed { code: string; ar: string; en: string }
+export interface AiAlert {
+  id: string;
+  level: AiLevel;
+  governorate: AiNamed & { lat: number; lng: number };
+  syndrome: { key: string; ar: string; en: string };
+  observed7d: number;
+  expected7d: number;
+  excess7d: number;
+  pctAboveExpected: number;
+  zScore: number;
+  cusum: number;
+  weekOverWeekPct: number;
+  onset: string | null;
+  score: number;
+  ownerAr: string;
+  ownerEn: string;
+}
+export interface AiCapacityRow {
+  governorate: AiNamed;
+  beds: number;
+  icuBeds: number;
+  bedOccupancyPct: number;
+  icuOccupancyPct: number;
+  trend14dPctPoints: number;
+  projected14dPct: number;
+  freeBeds: number;
+  level: AiLevel | null;
+}
+export interface AiSupplyRow {
+  key: string; ar: string; en: string;
+  stockUnits: number; dailyUseRecent: number; dailyUseForecast: number;
+  demandChangePct: number; daysOfCover: number; level: AiLevel | null;
+}
+export interface AiRecommendation {
+  id: string;
+  priority: "CRITICAL" | "HIGH" | "MEDIUM";
+  category: "OUTBREAK" | "SUPPLY" | "CAPACITY" | "STRUCTURAL";
+  horizon: string;
+  target: string;
+  titleAr: string; titleEn: string;
+  rationaleAr: string; rationaleEn: string;
+  actionsAr: string[]; actionsEn: string[];
+  ownerAr: string; ownerEn: string;
+  timeframeAr: string; timeframeEn: string;
+}
+export interface AiKpis {
+  signalsLast7d: number;
+  signalsPrev7d: number;
+  weekOverWeekPct: number;
+  alerts: Record<AiLevel, number>;
+  governoratesOnAlert: number;
+  capacityHotspots: number;
+  drugsAtRisk: number;
+  nationalBeds: number;
+  nationalBedOccupancyPct: number;
+  nationalIcuOccupancyPct: number;
+}
+export interface AiSyndromeTrend {
+  key: string; ar: string; en: string;
+  lastWeek: number; previousWeek: number; sameWeekLastYear: number;
+  weekOverWeekPct: number; yearOverYearPct: number; nextWeekForecast: number;
+}
+export interface AiGovernorateRank extends AiNamed {
+  lat: number; lng: number; riskIndex: number; alerts: number; topAlert: string | null;
+  signalsPer100kWeek: number; bedOccupancyPct: number;
+}
+export interface AiModelAccuracy {
+  holdoutDays: number; meanWape: number; accuracyPct: number;
+  bySyndrome: { syndrome: string; ar: string; en: string; wape: number; intervalCoverage: number }[];
+}
+export interface AiLlmStatus { provider: string; model: string; available: boolean; reason?: string }
+export interface AiStatus { configured: boolean; reachable: boolean; llm?: AiLlmStatus; dataMode?: string }
+export interface AiOverview {
+  period: AiPeriod;
+  kpis: AiKpis;
+  alerts: AiAlert[];
+  recommendations: AiRecommendation[];
+  governorates: AiGovernorateRank[];
+  syndromeTrends: AiSyndromeTrend[];
+  modelAccuracy: AiModelAccuracy;
+  llm: AiLlmStatus;
+  dataNotice: AiDataNotice;
+}
+export interface AiAlertsResponse { period: AiPeriod; alerts: AiAlert[]; capacity: AiCapacityRow[]; supply: AiSupplyRow[]; dataNotice: AiDataNotice }
+export interface AiForecast {
+  governorate: string | null;
+  syndrome: string | null;
+  history: { date: string; actual: number; expected: number }[];
+  forecast: { date: string; mean: number; lower: number; upper: number }[];
+  summary: { lastWeek: number; previousWeek: number; nextWeekForecast: number; nextWeekChangePct: number };
+  accuracy: { wape: number; intervalCoverage: number; holdoutDays: number };
+  dataNotice: AiDataNotice;
+}
+export interface AiAnswer {
+  question: string;
+  answer: string;
+  mode: "llm" | "rules";
+  model: string | null;
+  facts: string[];
+  unverifiedNumbers: string[];
+  fallbackReason?: string;
+  dataNotice: AiDataNotice;
+}
+export interface AiWeeklyReport {
+  titleAr: string; titleEn: string;
+  period: AiPeriod;
+  generatedAt: string;
+  executiveSummary: { text: string; mode: "llm" | "rules"; model: string | null };
+  kpis: AiKpis;
+  alerts: AiAlert[];
+  syndromeTrends: AiSyndromeTrend[];
+  governorateRanking: AiGovernorateRank[];
+  capacity: AiCapacityRow[];
+  supply: AiSupplyRow[];
+  recommendations: AiRecommendation[];
+  modelAccuracy: AiModelAccuracy;
+  dataNotice: AiDataNotice;
+  methodology: string[];
+}
