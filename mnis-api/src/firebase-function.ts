@@ -63,7 +63,8 @@ export const mnisApi = onRequest(
   {
     region: 'europe-west1',
     memory: '1GiB',
-    timeoutSeconds: 60,
+    // 120 s: the ministry AI assistant writes answers with a CPU-hosted model (20-60 s).
+    timeoutSeconds: 120,
     maxInstances: 10,
     invoker: 'public',
   },
